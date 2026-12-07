@@ -1,0 +1,58 @@
+"""harnesslog: decoders for coding-agent session logs.
+
+Lines in, addressed records out (:func:`records`), an assembled session tree
+and a ledger that accounts for every line (:func:`assemble`). The edge
+(:mod:`harnesslog.edge`) is the only code that reads files. ``harnesslog`` is a
+working name.
+"""
+
+from harnesslog.assembly import (
+    IR_VERSION,
+    Assembler,
+    Assembly,
+    AssemblyError,
+    Ledger,
+    NotCacheable,
+    assemble,
+    cache_key,
+    decode,
+    decode_units,
+    inputs,
+    records,
+)
+from harnesslog.credentials import CREDENTIAL, CREDENTIAL_BYTES
+from harnesslog.edge import Follower, SideCache, discover, open_file, read_facts, read_side
+from harnesslog.harness import Bundle, Decoder, Harness, SessionKey
+from harnesslog.lines import At, Line, split_lines
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "CREDENTIAL",
+    "CREDENTIAL_BYTES",
+    "IR_VERSION",
+    "Assembler",
+    "Assembly",
+    "AssemblyError",
+    "At",
+    "Bundle",
+    "Decoder",
+    "Follower",
+    "Harness",
+    "Ledger",
+    "Line",
+    "NotCacheable",
+    "SessionKey",
+    "SideCache",
+    "assemble",
+    "cache_key",
+    "decode",
+    "decode_units",
+    "discover",
+    "inputs",
+    "open_file",
+    "read_facts",
+    "read_side",
+    "records",
+    "split_lines",
+]
