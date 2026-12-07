@@ -194,6 +194,11 @@ class Follower:
         )
         self._decoder = self.harness.decoder(self._bundle)
 
+    @property
+    def bundle(self) -> Bundle:
+        """What the current decode reads besides the lines: the path, side inputs, facts and zone."""
+        return self._bundle
+
     def _side_signatures(self) -> dict[str, object]:
         sigs: dict[str, object] = {}
         for role, path in self._side_paths.items():

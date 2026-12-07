@@ -1,0 +1,245 @@
+"""Purity: decoding reads only its bundle.
+
+An AST walk over every module of the library finds each function that makes
+a call which reads the filesystem, the environment, the clock or the host's
+timezone, or runs a process. Those functions are the edge, and they are listed
+here by name. The list only shrinks: a new function that does I/O fails, and a
+listed function that no longer does I/O fails until it is removed from the list.
+
+The banned calls extend the design's list with what the review found it missed:
+``Path.resolve``, ``exists``, ``stat`` and friends, ``date.today``, and
+``astimezone()`` with no zone (which reads the host's zone).
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent / "src" / "harnesslog"
+
+# Calls on any receiver whose name alone means I/O.
+_IO_METHODS = frozenset({
+    "read_text", "read_bytes", "write_text", "write_bytes", "open", "exists", "is_file", "is_dir",
+    "stat", "lstat", "resolve", "glob", "rglob", "iterdir", "expanduser", "samefile", "absolute", "cwd", "home",
+    "connect", "now", "utcnow", "today", "tzset",
+})
+# Module roots whose every call is I/O or the clock.
+_IO_MODULES = frozenset({"os", "subprocess", "time", "socket", "shutil", "tempfile"})
+# Decorators that cache for the life of the process.
+_PROCESS_CACHES = frozenset({"cache", "lru_cache"})
+# Bare calls.
+_IO_FUNCTIONS = frozenset({"open"})
+
+#: The edge: every function allowed to read outside its arguments, directly or
+#: through another library function. Shrink-only.
+EDGE = frozenset({
+    # The edge module: files in, bundles out, and the live tail.
+    "edge._signature",
+    "edge.SideCache.get",
+    "edge._read_role",
+    "edge.read_side",
+    "edge.open_file",
+    "edge.Follower.__init__",
+    "edge.Follower._start",
+    "edge.Follower._side_signatures",
+    "edge.Follower._fact_signatures",
+    "edge.Follower._changed_beside",
+    "edge.Follower.poll",
+    # Discovery walks the roots; a claim may check a path against the expanded home directory.
+    "_lift.discover_files",
+    "decoders.aider.discover",
+    "decoders.antigravity_cli.discover",
+    "decoders.claude_code.discover",
+    "decoders.codex_cli.discover",
+    "decoders.copilot_cli.discover",
+    "decoders.opencode.discover",
+    "decoders.pi_agent.discover",
+    "decoders.vscode.discover",
+    "decoders.codex_cli.can_handle",
+    "decoders.copilot_cli.can_handle",
+    "decoders.pi_agent.can_handle",
+    "decoders.opencode.can_handle",  # reads the schema of a database not named opencode.db
+    "decoders.copilot_cli.<module>",  # the default roots honour $COPILOT_HOME, as siftd's do
+    # Antigravity's facts extractor reads the root's stores (with the caller's SideCache).
+    "_lift.open_external_db",
+    "decoders.antigravity_cli.facts",
+    "decoders.antigravity_cli._resolve_model",
+    "decoders.antigravity_cli._load_summary_workspaces",
+    "decoders.antigravity_cli._history_workspaces",
+    # OpenCode and VS Code are lifted verbatim (note 05): their readers open their own
+    # sources, and VS Code's decoder reads the workspace's workspace.json.
+    "decoders.opencode.read",
+    "decoders.opencode.read_rows",
+    "decoders.vscode.read",
+    "decoders.vscode.read_strict",
+    "decoders.vscode.read_lenient",
+    "decoders.vscode._read",
+    "decoders.vscode._load_whole",
+    "decoders.vscode._replay",
+    "decoders.vscode._resolve_workspace",
+    "decoders.vscode.VSCodeDecoder.decode",
+    "decoders.vscode.VSCodeDecoder._session",
+})
+
+
+def _dotted(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return f"{_dotted(node.value)}.{node.attr}"
+    return "?"
+
+
+def impure_calls(tree: ast.AST) -> dict[str, list[str]]:
+    """Map each function's qualified name (``<module>`` for top-level code) to the I/O calls it makes directly."""
+    return _walk(tree)[0]
+
+
+def _walk(tree: ast.AST) -> tuple[dict[str, list[str]], dict[str, set[tuple[str, str]]], set[str]]:
+    """Direct I/O calls per scope, the library calls each scope makes, and the scopes defined.
+
+    A library call is a bare name (``discover_files(...)``) or a method of the
+    same class (``self._start()``); calls on other objects (``d.get``) are not
+    followed, so a common method name never spreads impurity it does not carry.
+    """
+    io_modules = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name.split(".")[0] in _IO_MODULES
+    }
+    found: dict[str, list[str]] = {}
+    calls: dict[str, set[tuple[str, str]]] = {}
+    defined: set[str] = set()
+
+    def visit(node: ast.AST, scope: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                name = child.name if scope == "<module>" else f"{scope}.{child.name}"
+                defined.add(name)
+                for deco in getattr(child, "decorator_list", []):
+                    target = deco.func if isinstance(deco, ast.Call) else deco
+                    if _dotted(target).split(".")[-1] in _PROCESS_CACHES:
+                        found.setdefault(name, []).append(f"@{_dotted(target)}")
+                visit(child, name)
+                continue
+            if isinstance(child, ast.Call):
+                why = _why(child, io_modules)
+                if why:
+                    found.setdefault(scope, []).append(why)
+                func = child.func
+                if isinstance(func, ast.Name):
+                    calls.setdefault(scope, set()).add(("name", func.id))
+                elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "self":
+                    calls.setdefault(scope, set()).add(("self", func.attr))
+            visit(child, scope)
+
+    visit(tree, "<module>")
+    return found, calls, defined
+
+
+def _why(call: ast.Call, io_modules: set[str] = frozenset(_IO_MODULES)) -> str | None:
+    func = call.func
+    name = _dotted(func)
+    if isinstance(func, ast.Name) and func.id in _IO_FUNCTIONS:
+        return name
+    if name.split(".")[0] in io_modules:
+        return name
+    if isinstance(func, ast.Attribute):
+        if func.attr in _IO_METHODS:
+            return name
+        if func.attr == "astimezone" and not call.args and not call.keywords:
+            return f"{name}() (the host's zone)"
+    return None
+
+
+def _module_name(path: Path) -> str:
+    return ".".join(path.relative_to(SRC).with_suffix("").parts)
+
+
+def _scan() -> dict[str, list[str]]:
+    """Every scope that reads outside its arguments, directly or through a library function that does."""
+    direct: dict[str, list[str]] = {}
+    calls: dict[str, set[str]] = {}
+    top_level: dict[str, list[str]] = {}
+    parsed = []
+    for path in sorted(SRC.rglob("*.py")):
+        module = _module_name(path)
+        found, called, defined = _walk(ast.parse(path.read_text()))
+        parsed.append((module, called, defined))
+        direct.update({f"{module}.{scope}": why for scope, why in found.items()})
+        for name in defined:
+            if "." not in name:
+                top_level.setdefault(name, []).append(f"{module}.{name}")
+    for module, called, defined in parsed:
+        for scope, names in called.items():
+            targets = set()
+            for kind, name in names:
+                if kind == "self":
+                    target = f"{scope.split('.')[0]}.{name}"
+                    if target in defined:
+                        targets.add(f"{module}.{target}")
+                elif name in defined:
+                    targets.add(f"{module}.{name}")
+                elif len(top_level.get(name, ())) == 1:  # imported from another library module
+                    targets.add(top_level[name][0])
+            calls[f"{module}.{scope}"] = targets
+    impure = dict(direct)
+    changed = True
+    while changed:
+        changed = False
+        for scope, targets in calls.items():
+            via = sorted(t for t in targets if t in impure)
+            if via and scope not in impure:
+                impure[scope] = [f"via {t}" for t in via]
+                changed = True
+    return impure
+
+
+def _imports() -> set[str]:
+    roots: set[str] = set()
+    for path in SRC.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Import):
+                roots.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                roots.add(node.module.split(".")[0])
+    return roots
+
+
+def test_only_the_edge_reads_outside_its_arguments():
+    impure = _scan()
+    new = {name: calls for name, calls in impure.items() if name not in EDGE}
+    assert not new, f"I/O outside the edge (move it to the edge, or list it in EDGE with a reason): {new}"
+
+
+def test_the_edge_list_only_shrinks():
+    impure = _scan()
+    stale = sorted(name for name in EDGE if name not in impure)
+    assert not stale, f"listed in EDGE but no longer does I/O; remove: {stale}"
+
+
+def test_imports_are_stdlib_and_the_library_itself():
+    """No dependency: not siftd, painted, loops or any other library. The set is exact, so it only grows on purpose."""
+    assert _imports() == {
+        "__future__", "collections", "contextlib", "dataclasses", "datetime", "enum", "harnesslog", "hashlib",
+        "io", "json", "logging", "os", "pathlib", "re", "sqlite3", "sys", "typing", "urllib",
+    }
+
+
+def test_the_detector_sees_what_the_review_said_the_design_missed():
+    """The banned list includes Path.resolve/exists/stat, date.today and a bare astimezone()."""
+    snippet = '''
+def a(p): return p.resolve()
+def b(p): return p.exists()
+def c(p): return p.stat().st_size
+def d(): return date.today()
+def e(dt): return dt.astimezone()
+def f(dt, tz): return dt.astimezone(tz)
+@functools.cache
+def g(): return 1
+'''
+    found = impure_calls(ast.parse(snippet))
+    assert sorted(found) == ["a", "b", "c", "d", "e", "g"]
