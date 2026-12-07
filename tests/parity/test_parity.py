@@ -1,0 +1,280 @@
+"""The outside judge: the library decodes exactly as siftd's adapters do.
+
+Opt-in. Skipped unless both are set:
+
+- ``SIFTD_SRC``: a siftd checkout (read only: its fixtures are read in place);
+- ``FROZEN``: a frozen snapshot with ``sources/{claude,codex,pi,antigravity}``.
+
+and a Python with siftd installed is named by ``SIFTD_PYTHON`` (``./dev parity``
+builds one). Every source under the snapshot for Claude Code, Codex, Pi and
+Antigravity, and every siftd fixture for all eight formats, is decoded on both
+sides. The complete record stream (each record with its unit), the complete
+conversations and the ledger must be equal in canonical serialization.
+
+Approved differences, each stated and counted in the report:
+
+- A source whose last line is unterminated: the library holds that line; siftd
+  decoded it. siftd is judged on the same complete lines (``truncate``), and its
+  decode of the whole file is reported beside.
+- siftd's live-git branch fallback is pinned to None on its side (the library
+  never runs git); the report counts how often siftd would have asked git.
+- A background-task log named under the live Antigravity root is read from the
+  frozen copy on the siftd side; the library reads the conversation's captured
+  ``tasks/`` directory.
+- Aider's superseded ids (spellings siftd's database recorded) stay in siftd;
+  the siftd side clears and counts them.
+
+The report (counts, and each differing source with its first difference) is
+written to ``PARITY_REPORT`` (default: ``parity-report.json`` in pytest's tmp dir).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from datetime import UTC
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import canon  # noqa: E402
+
+from harnesslog import Bundle, SideCache, assemble, discover, open_file, records  # noqa: E402
+from harnesslog.decoders import HARNESSES  # noqa: E402
+
+SIFTD_SRC = os.environ.get("SIFTD_SRC")
+FROZEN = os.environ.get("FROZEN")
+SIFTD_PYTHON = os.environ.get("SIFTD_PYTHON")
+
+pytestmark = pytest.mark.skipif(
+    not (SIFTD_SRC and FROZEN), reason="parity lane: set SIFTD_SRC and FROZEN (see ./dev parity)"
+)
+
+BY_NAME = {h.name: h for h in HARNESSES}
+ROOT = Path(__file__).resolve().parents[2]
+SIDE = Path(__file__).resolve().parent / "siftd_side.py"
+FROZEN_ROOTS = {
+    "claude_code": "sources/claude/projects",
+    "codex_cli": "sources/codex/sessions",
+    "pi_agent": "sources/pi/sessions",
+    "antigravity_cli": "sources/antigravity/antigravity-cli",
+}
+LIVE_ANTIGRAVITY = "/home/kaygee/.gemini/antigravity-cli"
+TOP_LEVEL_FIXTURES = {
+    "claude_code_minimal.jsonl": "claude_code",
+    "codex_cli_minimal.jsonl": "codex_cli",
+    "pi_agent_minimal.jsonl": "pi_agent",
+    "copilot_cli_minimal.jsonl": "copilot_cli",
+    "copilot_cli_receipts.jsonl": "copilot_cli",
+    "copilot_cli_delegated_receipts.jsonl": "copilot_cli",
+    "copilot_cli_resumed_accounting.jsonl": "copilot_cli",
+    "vscode_turn_patches.jsonl": "vscode",
+    ".aider.chat.history.md": "aider",
+}
+
+
+@pytest.fixture(scope="module")
+def scratch():
+    with tempfile.TemporaryDirectory(prefix="harnesslog-parity-") as d:
+        path = Path(d)
+        for name in ("data", "config", "state", "cache"):
+            (path / name).mkdir()
+        yield path
+
+
+def _siftd(job: dict, scratch: Path) -> list[dict]:
+    if not SIFTD_PYTHON:
+        pytest.skip("SIFTD_PYTHON names no Python with siftd installed (./dev parity builds one)")
+    job_path = scratch / "job.json"
+    out_path = scratch / "out.jsonl"
+    job_path.write_text(json.dumps(job))
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(scratch),
+        "TZ": "UTC",
+        "XDG_DATA_HOME": str(scratch / "data"),
+        "XDG_CONFIG_HOME": str(scratch / "config"),
+        "XDG_STATE_HOME": str(scratch / "state"),
+        "XDG_CACHE_HOME": str(scratch / "cache"),
+    }
+    subprocess.run([SIFTD_PYTHON, "-I", str(SIDE), str(job_path), str(out_path)], env=env, check=True)
+    return [json.loads(line) for line in out_path.read_text().splitlines()]
+
+
+def _fixture_sources(scratch: Path) -> list[dict]:
+    """siftd's own fixtures for all eight formats, read in place (SQL cases become a database in scratch)."""
+    import sqlite3
+
+    base = Path(SIFTD_SRC) / "tests" / "fixtures"
+    out = []
+    for name in sorted(BY_NAME):
+        for case_dir in sorted((base / "adapters" / name).iterdir()):
+            if not (case_dir / "expected.json").exists():
+                continue
+            setup = case_dir / "setup.sql"
+            if setup.exists():
+                db = scratch / "fixtures" / name / case_dir.name / "opencode.db"
+                db.parent.mkdir(parents=True, exist_ok=True)
+                if not db.exists():
+                    conn = sqlite3.connect(db)
+                    conn.executescript(setup.read_text())
+                    conn.close()
+                out.append({"harness": name, "kind": "sqlite", "path": str(db), "origin": "fixture"})
+                continue
+            (path,) = [f for f in case_dir.iterdir() if f.is_file() and f.name != "expected.json"]
+            out.append({"harness": name, "kind": "file", "path": str(path), "origin": "fixture",
+                        "identity_path": f"tests/fixtures/adapters/{name}/{case_dir.name}/{path.name}"})
+    for file_name, name in TOP_LEVEL_FIXTURES.items():
+        out.append({"harness": name, "kind": "file", "path": str(base / file_name), "origin": "fixture",
+                    "identity_path": f"tests/fixtures/{file_name}"})
+    return out
+
+
+def _frozen_sources() -> list[dict]:
+    out = []
+    for name, root in FROZEN_ROOTS.items():
+        for path in sorted(discover(BY_NAME[name], [Path(FROZEN) / root])):
+            out.append({"harness": name, "kind": "file", "path": str(path), "origin": "frozen"})
+    return out
+
+
+def _held(spec: dict) -> int | None:
+    """Where the last complete line ends, for a source whose final line is unterminated."""
+    if spec["kind"] != "file" or not BY_NAME[spec["harness"]].lines:
+        return None
+    data = Path(spec["path"]).read_bytes()
+    if not data or data.endswith(b"\n"):
+        return None
+    return data.rfind(b"\n") + 1
+
+
+CACHE = SideCache()
+
+
+def _library(spec: dict, *, full: bool = False) -> dict:
+    h = BY_NAME[spec["harness"]]
+    path = Path(spec["path"])
+    try:
+        if not h.lines:
+            bundle = Bundle(h, path)
+        else:
+            bundle = open_file(h, path, tz=UTC if h.local_time else None, cache=CACHE,
+                               identity_path=spec.get("identity_path"))
+        stream = [canon.record(at.unit, rec) for at, rec, _line in records(bundle)]
+        assembly = assemble(bundle)
+        conversations = canon.canon(assembly.conversations)
+        ledger = canon.ledger(assembly.ledger)
+    except Exception as e:  # noqa: BLE001 - an error is a result to compare
+        return {"error": f"{type(e).__name__}: {e}"}
+    if full:
+        return {"records": stream, "conversations": conversations, "ledger": ledger}
+    return {
+        "records": canon.digest(stream),
+        "n_records": len(stream),
+        "conversations": canon.digest(conversations),
+        "n_conversations": len(conversations),
+        "ledger": canon.digest(ledger),
+        "key": None if assembly.key is None else [assembly.key.sid, assembly.key.parent],
+        "external_ids": [c["external_id"] for c in conversations],
+    }
+
+
+PARTS = ("records", "conversations", "ledger")
+
+
+def test_the_copied_goldens_are_siftds(scratch):
+    """The goldens under tests/fixtures/adapters are byte-identical to siftd's (so test_golden judges siftd's)."""
+    mine = ROOT / "tests" / "fixtures" / "adapters"
+    theirs = Path(SIFTD_SRC) / "tests" / "fixtures" / "adapters"
+    files = sorted(p.relative_to(mine) for p in mine.rglob("*") if p.is_file())
+    assert len(files) == 96
+    assert all((mine / f).read_bytes() == (theirs / f).read_bytes() for f in files)
+
+
+def test_discovery_finds_what_siftd_finds(scratch):
+    roots = {name: [str(Path(FROZEN) / root)] for name, root in FROZEN_ROOTS.items()}
+    theirs = {row["harness"]: row["paths"] for row in _siftd({"mode": "discover", "roots": roots}, scratch)}
+    for name, (root,) in roots.items():
+        mine = sorted(str(p) for p in discover(BY_NAME[name], [Path(root)]))
+        assert mine == theirs[name], name
+
+
+def test_every_source_decodes_as_siftd_decodes_it(scratch):
+    sources = _fixture_sources(scratch) + _frozen_sources()
+    for i, spec in enumerate(sources):
+        spec["id"] = i
+        held = _held(spec)
+        if held is not None:
+            spec["truncate"] = held
+    whole = [{**s, "id": f"{s['id']}:whole", "truncate": None} for s in sources if s.get("truncate") is not None]
+    job = {"mode": "digest", "sources": sources + whole, "task_log_remap": [
+        LIVE_ANTIGRAVITY, str(Path(FROZEN) / FROZEN_ROOTS["antigravity_cli"])]}
+    theirs = {row["id"]: row for row in _siftd(job, scratch)}
+
+    report: dict = {"by_harness": {}, "differences": [], "approved": {}, "path_identity": {}}
+    counts: Counter = Counter()
+    differing = []
+    for spec in sources:
+        mine, siftd = _library(spec), theirs[spec["id"]]
+        group = f"{spec['origin']}:{spec['harness']}"
+        counts[(group, "sources")] += 1
+        counts[(group, "records")] += mine.get("n_records", 0)
+        counts[(group, "conversations")] += mine.get("n_conversations", 0)
+        counts[(group, "git_calls")] += siftd.get("git_calls", 0)
+        counts[(group, "superseded_ids")] += siftd.get("superseded_ids", 0)
+        for k in ("task_logs_named", "task_logs_read", "task_logs_outside"):
+            counts[(group, k)] += siftd.get(k, 0)
+        if spec.get("truncate") is not None:
+            counts[(group, "held_final_line")] += 1
+            w = theirs[f"{spec['id']}:whole"]
+            report["approved"].setdefault("held_final_line", []).append({
+                "path": spec["path"],
+                "siftd_whole_file_records": w.get("n_records"),
+                "siftd_complete_lines_records": siftd.get("n_records"),
+                "library_records": mine.get("n_records"),
+            })
+        same = ("error" in mine) == ("error" in siftd) and (
+            mine.get("error") == siftd.get("error") if "error" in mine else all(mine[p] == siftd[p] for p in PARTS)
+        )
+        if not same:
+            differing.append(spec)
+        if spec["origin"] == "frozen" and not BY_NAME[spec["harness"]].container and "key" in mine:
+            sid = mine["key"][0]
+            agrees = any(e.split("::", 1)[-1] == sid for e in mine["external_ids"])
+            entry = report["path_identity"].setdefault(spec["harness"], {"agree": 0, "disagree": []})
+            if agrees:
+                entry["agree"] += 1
+            else:
+                entry["disagree"].append({"path": spec["path"], "key": mine["key"], "external_ids": mine["external_ids"]})
+
+    if differing:  # judge each differing source in full, both sides
+        full = {row["id"]: row for row in _siftd({**job, "mode": "full", "sources": differing}, scratch)}
+        for spec in differing:
+            mine, siftd = _library(spec, full=True), full[spec["id"]]
+            where = (canon.first_difference(mine.get("error"), siftd.get("error"))
+                     if "error" in mine or "error" in siftd else
+                     next((f"{p}{d}" for p in PARTS if (d := canon.first_difference(mine[p], siftd[p]))), None))
+            report["differences"].append({"harness": spec["harness"], "path": spec["path"], "first": where})
+
+    for (group, what), n in sorted(counts.items()):
+        report["by_harness"].setdefault(group, {})[what] = n
+    report["totals"] = {
+        "sources": sum(n for (g, w), n in counts.items() if w == "sources"),
+        "records": sum(n for (g, w), n in counts.items() if w == "records"),
+        "conversations": sum(n for (g, w), n in counts.items() if w == "conversations"),
+        "differing_sources": len(report["differences"]),
+    }
+    out = Path(os.environ.get("PARITY_REPORT") or scratch / "parity-report.json")
+    out.write_text(json.dumps(report, indent=1, ensure_ascii=False))
+    print(f"\nparity report: {out}\n{json.dumps(report['totals'])}")
+    for group, row in sorted(report["by_harness"].items()):
+        print(f"  {group}: {row}")
+    for diff in report["differences"][:20]:
+        print(f"  DIFF {diff['harness']} {diff['path']}\n       {diff['first']}")
+    assert not report["differences"], f"{len(report['differences'])} sources decode differently; see {out}"

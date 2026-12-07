@@ -1,0 +1,24 @@
+# Changelog
+
+## [Unreleased]
+
+### 0.1.0 (unpublished)
+
+- The eight decoders, the assembler, the record and tree types and the ledger,
+  lifted from siftd at commit `692be278`. siftd's 48 non-web goldens pass
+  unchanged, and its adapter tests run through a shim.
+- A decode reads a `Bundle` (lines, declared side inputs, extracted facts, a
+  named zone), not a path. OpenCode and VS Code are lifted verbatim and still
+  open their own sources.
+- Every record carries its address (`At`: unit, line, byte offset, index, the
+  source's own id) and its raw line.
+- `Ledger.lines` accounts for every line; an unterminated final line is held,
+  not malformed. `Ledger.inputs` names every input a decode read.
+- `cache_key(bundle)` covers the inputs, the path and its session key, the
+  identity path, the zone's name, the harness version and `IR_VERSION`.
+- Session keys come from the path (`SessionKey`, with `parent` for a Claude
+  Code sub-agent).
+- `Follower`: a live tail that resets when the file is replaced or truncated,
+  or when a side input or fact changes. `SideCache`: the caller's memo for
+  shared side stores.
+- `CREDENTIAL` and `CREDENTIAL_BYTES`, from rex-desk.
