@@ -25,7 +25,11 @@ Approved differences, each stated and counted in the report:
   the siftd side clears and counts them.
 
 The report (counts, and each differing source with its first difference) is
-written to ``PARITY_REPORT`` (default: ``parity-report.json`` in pytest's tmp dir).
+written to ``PARITY_REPORT`` (default: ``parity-report.json`` in the scratch dir).
+
+The siftd process runs with HOME and XDG_DATA_HOME, XDG_CONFIG_HOME,
+XDG_STATE_HOME and XDG_CACHE_HOME pointed at fresh directories in a scratch
+directory under ``$TMPDIR``; it never sees the user's own.
 """
 
 from __future__ import annotations
@@ -137,9 +141,11 @@ def _fixture_sources(scratch: Path) -> list[dict]:
 
 
 def _frozen_sources() -> list[dict]:
+    """Every source each harness discovers under the snapshot. Not filtered by ``claims``: Pi's claim
+    wants ``.pi/agent/sessions`` in the path, which a relocated snapshot does not have."""
     out = []
     for name, root in FROZEN_ROOTS.items():
-        for path in sorted(discover(BY_NAME[name], [Path(FROZEN) / root])):
+        for path in sorted(BY_NAME[name].discover([Path(FROZEN) / root])):
             out.append({"harness": name, "kind": "file", "path": str(path), "origin": "frozen"})
     return out
 
@@ -188,6 +194,14 @@ def _library(spec: dict, *, full: bool = False) -> dict:
 PARTS = ("records", "conversations", "ledger")
 
 
+def _stated_key(external_id: str) -> list:
+    """The ``[sid, parent]`` a conversation id states: ``<h>::<s>``, or ``<h>::<s>::agent::<a>`` for a sub-agent."""
+    parts = external_id.split("::")
+    if len(parts) == 4 and parts[2] == "agent":
+        return [f"{parts[1]}.{parts[3]}", parts[1]]
+    return ["::".join(parts[1:]), None]
+
+
 def test_the_copied_goldens_are_siftds(scratch):
     """The goldens under tests/fixtures/adapters are byte-identical to siftd's (so test_golden judges siftd's)."""
     mine = ROOT / "tests" / "fixtures" / "adapters"
@@ -199,10 +213,11 @@ def test_the_copied_goldens_are_siftds(scratch):
 
 def test_discovery_finds_what_siftd_finds(scratch):
     roots = {name: [str(Path(FROZEN) / root)] for name, root in FROZEN_ROOTS.items()}
-    theirs = {row["harness"]: row["paths"] for row in _siftd({"mode": "discover", "roots": roots}, scratch)}
+    theirs = {row["harness"]: row for row in _siftd({"mode": "discover", "roots": roots}, scratch)}
     for name, (root,) in roots.items():
-        mine = sorted(str(p) for p in discover(BY_NAME[name], [Path(root)]))
-        assert mine == theirs[name], name
+        h = BY_NAME[name]
+        assert sorted(str(p) for p in h.discover([Path(root)])) == theirs[name]["paths"], name
+        assert sorted(str(p) for p in discover(h, [Path(root)])) == theirs[name]["claimed"], name
 
 
 def test_every_source_decodes_as_siftd_decodes_it(scratch):
@@ -245,10 +260,12 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
         if not same:
             differing.append(spec)
         if spec["origin"] == "frozen" and not BY_NAME[spec["harness"]].container and "key" in mine:
-            sid = mine["key"][0]
-            agrees = any(e.split("::", 1)[-1] == sid for e in mine["external_ids"])
-            entry = report["path_identity"].setdefault(spec["harness"], {"agree": 0, "disagree": []})
-            if agrees:
+            entry = report["path_identity"].setdefault(
+                spec["harness"], {"agree": 0, "no_conversation": 0, "disagree": []})
+            stated = [_stated_key(e) for e in mine["external_ids"]]
+            if not stated:
+                entry["no_conversation"] += 1
+            elif mine["key"] in stated:
                 entry["agree"] += 1
             else:
                 entry["disagree"].append({"path": spec["path"], "key": mine["key"], "external_ids": mine["external_ids"]})

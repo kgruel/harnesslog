@@ -69,6 +69,8 @@ def _patch_truncation(module) -> None:
         return siftd_assembly.jsonl_units(io.BytesIO(data))
 
     module.read_jsonl = read_jsonl
+    if getattr(module, "read", None) is original:  # ``read = read_jsonl`` binds the original
+        module.read = read_jsonl
 
 
 def _patch_task_log(module, remap) -> None:
@@ -135,8 +137,10 @@ def main(job_path: str, out_path: str) -> int:
     with open(out_path, "w", encoding="utf-8") as out:
         if job["mode"] == "discover":
             for name, roots in job["roots"].items():
-                found = [str(s.location) for s in modules[name].discover(roots) if modules[name].can_handle(s)]
-                out.write(json.dumps({"harness": name, "paths": sorted(found)}) + "\n")
+                found = list(modules[name].discover(roots))
+                claimed = [str(s.location) for s in found if modules[name].can_handle(s)]
+                out.write(json.dumps({"harness": name, "paths": sorted(str(s.location) for s in found),
+                                      "claimed": sorted(claimed)}) + "\n")
             return 0
         for spec in job["sources"]:
             result = _decode(modules[spec["harness"]], spec)

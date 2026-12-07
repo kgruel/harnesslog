@@ -4,7 +4,8 @@
 #
 # Builds (once) a Python with siftd installed from SIFTD_SRC, offline and not
 # editable, at $PARITY_VENV (default .parity-venv), then runs tests/parity with
-# SIFTD_PYTHON pointing at it. The siftd checkout is only read. The report goes
+# SIFTD_PYTHON pointing at it. The siftd checkout is only read. The siftd
+# process gets a fresh HOME and XDG directories under $TMPDIR. The report goes
 # to $PARITY_REPORT when set.
 source "$(dirname "$0")/lib/dev.sh"
 

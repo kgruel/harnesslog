@@ -87,16 +87,28 @@ def test_a_record_carries_the_sources_own_id_for_its_unit():
 
 
 def test_identical_bytes_at_two_paths_have_two_cache_keys(tmp_path):
-    """A backup beside a live file has the same bytes; it must not share the live file's cached decode."""
+    """A backup of the projects directory has the same bytes and the same session key, at another path;
+    it must not share the live file's cached decode."""
     data = jsonl(user("hi"))
-    live, backup = tmp_path / "p" / "s1.jsonl", tmp_path / "p" / "s1.backup.jsonl"
-    live.parent.mkdir()
-    live.write_bytes(data)
-    backup.write_bytes(data)
+    live, backup = tmp_path / "live" / "p" / "s1.jsonl", tmp_path / "backup" / "p" / "s1.jsonl"
+    for path in (live, backup):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
     a, b = open_file(CLAUDE, live), open_file(CLAUDE, backup)
-    assert a.key != b.key
+    assert a.key == b.key and a.lines == b.lines
     assert cache_key(a) != cache_key(b)
     assert cache_key(a) == cache_key(open_file(CLAUDE, live))
+
+
+def test_the_session_key_enters_the_cache_key():
+    """Not only the path: a key rule that changes (a sub-agent's parent, say) must not reuse a cached decode."""
+    import dataclasses
+
+    data = jsonl(user("hi"))
+    other = dataclasses.replace(CLAUDE, key=lambda p: SessionKey("claude_code", "s1.a1", "s1"))
+    a, b = Bundle.of(CLAUDE, "p/s1.jsonl", data), Bundle.of(other, "p/s1.jsonl", data)
+    assert a.key != b.key
+    assert cache_key(a) != cache_key(b)
 
 
 AIDER_LOG = b"# aider chat started at 2026-12-07 10:00:00\n\n#### hi\n\nhello\n"
