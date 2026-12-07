@@ -74,7 +74,9 @@ and so on) are exactly what siftd stores today.
   turning them into a canonical instant is the consumer's job. A format that
   writes local wall time (Aider) must be given its zone; nothing reads the host's.
 - **The session key comes from the path**, before a byte is read
-  (`Harness.key`). The ids the content states are kept as siftd keeps them.
+  (`Harness.key`). The ids the content states are kept as siftd keeps them
+  (each conversation's `external_id`); `Assembly.key_disagreements` lists the
+  ones that name another session, and the key stays the path's.
 
 ## On-disk formats
 
@@ -94,11 +96,19 @@ under [Formats](#formats). A consumer may keep three values:
   declared side role, each `fact:<name>`), `key` is the path's session key and
   `tz` the zone's name. A change to the preimage's rule changes `v`.
 
+A bump of `Harness.version` or `IR_VERSION` invalidates every cached decode of
+that harness, and the cost of re-decoding is bytes, not sessions: single Claude
+Code and Codex logs reach tens of megabytes.
+
+`Line` is this library's type: `(n, offset, data)`, numbered from 1, `data`
+with its newline, `offset` in bytes. It depends on no other library; a capture
+store whose lines have the same three facts converts with no loss.
+
 ## Public API
 
 ```
 records(bundle) -> Iterator[(At, Record, Line | None)]
-assemble(bundle) -> Assembly(conversations, ledger, key)
+assemble(bundle) -> Assembly(conversations, ledger, key); Assembly.key_disagreements
 cache_key(bundle) -> str          inputs(bundle)          IR_VERSION
 decode(units, decoder)            decode_units(units, decoder, *, start)
 Bundle(harness, path, lines, held, side, facts, tz, identity_path);  Bundle.of(harness, path, data, ...)

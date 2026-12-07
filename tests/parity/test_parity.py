@@ -188,18 +188,12 @@ def _library(spec: dict, *, full: bool = False) -> dict:
         "ledger": canon.digest(ledger),
         "key": None if assembly.key is None else [assembly.key.sid, assembly.key.parent],
         "external_ids": [c["external_id"] for c in conversations],
+        "key_disagreements": assembly.key_disagreements,
     }
 
 
 PARTS = ("records", "conversations", "ledger")
 
-
-def _stated_key(external_id: str) -> list:
-    """The ``[sid, parent]`` a conversation id states: ``<h>::<s>``, or ``<h>::<s>::agent::<a>`` for a sub-agent."""
-    parts = external_id.split("::")
-    if len(parts) == 4 and parts[2] == "agent":
-        return [f"{parts[1]}.{parts[3]}", parts[1]]
-    return ["::".join(parts[1:]), None]
 
 
 def test_the_copied_goldens_are_siftds(scratch):
@@ -262,10 +256,9 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
         if spec["origin"] == "frozen" and not BY_NAME[spec["harness"]].container and "key" in mine:
             entry = report["path_identity"].setdefault(
                 spec["harness"], {"agree": 0, "no_conversation": 0, "disagree": []})
-            stated = [_stated_key(e) for e in mine["external_ids"]]
-            if not stated:
+            if not mine["external_ids"]:
                 entry["no_conversation"] += 1
-            elif mine["key"] in stated:
+            elif not mine["key_disagreements"]:
                 entry["agree"] += 1
             else:
                 entry["disagree"].append({"path": spec["path"], "key": mine["key"], "external_ids": mine["external_ids"]})

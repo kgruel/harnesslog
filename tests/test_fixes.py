@@ -368,6 +368,16 @@ def test_the_session_key_comes_from_the_path(path, key):
     assert CLAUDE.key(Path(path)) == key
 
 
+def test_a_stated_id_that_disagrees_with_the_path_is_surfaced_and_the_key_stays_the_paths():
+    """Design §9.4 as the review keeps it: a forked sub-agent's records first state another session."""
+    forked = jsonl(user("hi", sessionId="s2", agentId="a1"), user("there", sessionId="s1", agentId="a1"))
+    assembly = assemble(Bundle.of(CLAUDE, "p/s1/subagents/agent-a1.jsonl", forked))
+    assert assembly.key == SessionKey("claude_code", "s1.a1", "s1")
+    assert assembly.key_disagreements == ["claude_code::s2::agent::a1"]
+    agrees = jsonl(user("hi", sessionId="s1", agentId="a1"))
+    assert assemble(Bundle.of(CLAUDE, "p/s1/subagents/agent-a1.jsonl", agrees)).key_disagreements == []
+
+
 def test_codex_and_pi_keys_are_the_session_uuid_in_the_file_name():
     sid = "01a1cbc9-f673-7230-9560-a382b5562a00"
     assert BY_NAME["codex_cli"].key(Path(f"2026/11/11/rollout-2026-11-11T12-06-13-{sid}.jsonl")).sid == sid

@@ -17,7 +17,8 @@
 - `cache_key(bundle)` covers the inputs, the path and its session key, the
   identity path, the zone's name, the harness version and `IR_VERSION`.
 - Session keys come from the path (`SessionKey`, with `parent` for a Claude
-  Code sub-agent).
+  Code sub-agent). `Assembly.key_disagreements` names the conversations whose
+  own ids state another session.
 - `Follower`: a live tail that resets when the file is replaced or truncated,
   or when a side input or fact changes. `SideCache`: the caller's memo for
   shared side stores.

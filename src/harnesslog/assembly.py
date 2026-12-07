@@ -193,6 +193,29 @@ class Assembly:
     #: The session key the source's path carries (None for a container, or when assembled without a bundle).
     key: SessionKey | None = None
 
+    @property
+    def key_disagreements(self) -> list[str]:
+        """The ids of conversations that name a session other than :attr:`key`.
+
+        The path's key stays the source's identity; what the content states is
+        each conversation's ``external_id``, kept as siftd spells it. A Claude
+        Code sub-agent whose records first state another session (a fork) is
+        the known case. Empty when there is no key or every conversation agrees.
+        """
+        if self.key is None:
+            return []
+        return [c.external_id for c in self.conversations if stated_key(c.external_id) != self.key]
+
+
+def stated_key(external_id: str) -> SessionKey:
+    """The session key a conversation id states: ``<harness>::<sid>``, or
+    ``<harness>::<session>::agent::<agent>`` for a sub-agent (sid ``<session>.<agent>``, parent ``<session>``)."""
+    harness, _, rest = external_id.partition("::")
+    session, agent_sep, agent = rest.partition("::agent::")
+    if agent_sep:
+        return SessionKey(harness, f"{session}.{agent}", session)
+    return SessionKey(harness, rest)
+
 
 # --- Conversation state ------------------------------------------------------
 

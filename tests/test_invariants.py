@@ -63,6 +63,14 @@ def _assert_conserved(bundle: Bundle) -> None:
     assert ledger.lines.get("held", 0) == (1 if bundle.held else 0)
     starts = {line.n for at, _rec, line in out if at.part == "unit" and line is not None}
     assert len(starts) == read.get("unit", 0) + read.get("malformed", 0)
+    # per address, not per count (review §7): no line starts two units, and in a format of one unit
+    # per line every line is a unit's or blank, so a reader that feeds line 5 twice and drops line 6 fails
+    unit_lines = [line.n for at, _rec, line in out if at.part == "unit" and at.i == 0 and line is not None]
+    assert len(unit_lines) == len(set(unit_lines)) == ledger.units
+    if bundle.harness.unit_per_line:
+        blank = {line.n for line in bundle.lines if not line.data.strip()}
+        assert set(unit_lines) | blank == {line.n for line in bundle.lines}
+        assert not set(unit_lines) & blank
     # a record's address is its line's
     for at, _rec, line in out:
         if line is not None:
