@@ -64,7 +64,8 @@ def _assert_conserved(bundle: Bundle) -> None:
     starts = {line.n for at, _rec, line in out if at.part == "unit" and line is not None}
     assert len(starts) == read.get("unit", 0) + read.get("malformed", 0)
     # per address, not per count (review §7): no line starts two units, and in a format of one unit
-    # per line every line is a unit's or blank, so a reader that feeds line 5 twice and drops line 6 fails
+    # per line every line is a unit's or blank, so a reader that feeds line 5 twice and drops line 6 fails.
+    # (No golden has the one exception, a lone CR in an Aider line: see test_fixes.)
     unit_lines = [line.n for at, _rec, line in out if at.part == "unit" and at.i == 0 and line is not None]
     assert len(unit_lines) == len(set(unit_lines)) == ledger.units
     if bundle.harness.unit_per_line:

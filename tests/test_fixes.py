@@ -362,6 +362,34 @@ def test_an_unterminated_final_line_is_held(tmp_path):
     assert not reset and {at.line for at, _rec, _line in more} == {2}
 
 
+# --- Review 7: conservation per address --------------------------------------------------
+
+
+def test_lines_no_unit_holds_are_unread_not_continued():
+    """Aider reads nothing from a file not named as a history file: its lines are inside no unit."""
+    ledger = assemble(Bundle.of(AIDER, "p/other.md", b"line 1\n\nline 2\n", tz=UTC, identity_path="/x")).ledger
+    assert ledger.units == 0
+    assert ledger.lines == {"unread": 2, "blank": 1}
+    named = assemble(Bundle.of(AIDER, "p/.aider.chat.history.md", AIDER_LOG, tz=UTC, identity_path="/x")).ledger
+    assert "unread" not in named.lines and named.lines["continued"] == 1
+
+
+def test_a_lone_carriage_return_in_an_aider_line_starts_a_unit_inside_it():
+    """siftd reads Aider's history as text, where a lone CR ends a line; the lift keeps that reading.
+
+    So one line of bytes can start two units. Both carry that line's address (the
+    line they start in) and their own unit ordinal, and every line is still
+    accounted for once. This is the one way a line starts two units.
+    """
+    data = b"# aider chat started at 2026-12-07 10:00:00\r#### hi\n\nhello\n"
+    bundle = Bundle.of(AIDER, "p/.aider.chat.history.md", data, tz=UTC, identity_path="/x")
+    firsts = [(at.unit, at.line, at.offset) for at, _rec, _line in records(bundle) if at.part == "unit" and at.i == 0]
+    assert firsts == [(0, 1, 0), (1, 1, 0), (2, 2, len(data.split(b"\n")[0]) + 1)]
+    ledger = assemble(bundle).ledger
+    assert ledger.units == 3 and ledger.lines == {"unit": 2, "continued": 1}
+    assert sum(ledger.lines.values()) == len(bundle.lines)
+
+
 # --- Review 4.7: side inputs that change while live reset the follower ----------------------
 
 

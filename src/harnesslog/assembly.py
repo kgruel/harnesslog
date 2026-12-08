@@ -152,8 +152,10 @@ class Ledger:
     Two fields are harnesslog's own. ``lines`` accounts for every line of a
     source read as lines: ``unit`` (it starts a unit), ``malformed`` (it could
     not be parsed, and became an Unknown), ``blank``, ``continued`` (inside a
-    unit that spans lines: Aider's markdown) and ``held`` (the unterminated
-    tail, not decoded). The first four sum to the lines read. ``inputs`` names
+    unit that spans lines: Aider's markdown), ``unread`` (not blank, and no unit
+    began at or before it: Aider reads nothing from a file not named as a
+    history file) and ``held`` (the unterminated tail, not decoded). All but
+    ``held`` sum to the lines read. ``inputs`` names
     every input the decode read, as ``(role, sha256, size)``: ``primary`` for the
     source's lines, then ``side:<role>`` for each side role and ``fact:<name>``
     for each extracted fact.
@@ -930,9 +932,16 @@ def _line_accounting(bundle: Bundle, starts: set[int], malformed: set[int]) -> C
     if not bundle.harness.lines:
         return Counter()
     lines: Counter[str] = Counter({"unit": len(starts), "malformed": len(malformed)})
+    first = min(starts, default=None)
     for line in bundle.lines:
-        if line.n not in starts and line.n not in malformed:
-            lines["blank" if not line.data.strip() else "continued"] += 1
+        if line.n in starts or line.n in malformed:
+            continue
+        if not line.data.strip():
+            lines["blank"] += 1
+        elif first is not None and line.n > first:
+            lines["continued"] += 1
+        else:  # no unit began at or before it, so none holds it
+            lines["unread"] += 1
     if bundle.held:
         lines["held"] += 1
     return +lines

@@ -63,13 +63,19 @@ and so on) are exactly what siftd stores today.
   malformed, counted once in the ledger. `open_file` and `Follower` agree on
   this, so a file and a live tail of it see the same lines.
 - **Every line and every record is accounted for.** Each line is a unit's first
-  line, malformed, blank, or inside a unit (`Ledger.lines`). Each unit yields at
-  least one record (one it cannot decode is `Unknown`), and each record has
-  exactly one disposition (`Ledger.dispositions`).
-- **Every record has an address.** `At` names the unit (its ordinal), the unit's
-  first line and its byte offset, the record's index within the unit, and the
-  source's own id for the unit when the format states one. `records()` also
-  yields the raw `Line`, so a consumer can read what the decoder ignores.
+  line, malformed, blank, inside a unit, or unread (no unit began at or before
+  it: Aider reads nothing from a file not named as a history file), once each
+  (`Ledger.lines`). Each unit yields at least one record (one it cannot decode
+  is `Unknown`), and each record has exactly one disposition
+  (`Ledger.dispositions`).
+- **Every record has an address.** `At` names the unit (its ordinal), the line
+  the unit starts in and that line's byte offset, the record's index within the
+  unit, and the source's own id for the unit when the format states one.
+  `records()` also yields the raw `Line`, so a consumer can read what the
+  decoder ignores. In a format of one unit per line, `(offset, i)` names a
+  record uniquely. A line starts two units in one case only: Aider's history is
+  read as text, as siftd reads it, so a lone CR ends a line inside a line of
+  bytes; both units carry that line's address and differ in `At.unit`.
 - **Times are the source's.** A record keeps the source's timestamp digits;
   turning them into a canonical instant is the consumer's job. A format that
   writes local wall time (Aider) must be given its zone; nothing reads the host's.

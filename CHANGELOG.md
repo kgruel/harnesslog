@@ -13,7 +13,7 @@
 - Every record carries its address (`At`: unit, line, byte offset, index, the
   source's own id) and its raw line.
 - `Ledger.lines` accounts for every line; an unterminated final line is held,
-  not malformed. `Ledger.inputs` names every input a decode read.
+  not malformed, and a line no unit holds is unread, not continued. `Ledger.inputs` names every input a decode read.
 - `cache_key(bundle)` covers the inputs, the path and its session key, the
   identity path, the zone (an IANA key, or a fixed offset: never a bare name),
   the harness version and `IR_VERSION`. Side roles and facts have separate
