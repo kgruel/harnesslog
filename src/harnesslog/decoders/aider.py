@@ -10,7 +10,9 @@ Changed from siftd: the timezone is the bundle's, never the host's (a bundle
 for this harness must name one); the identity path is the bundle's (the edge
 states the resolved absolute path); and the superseded ids siftd derives from
 the spellings its database recorded stay in siftd, because they read siftd's
-database and the filesystem.
+database and the filesystem. :func:`read_aider` keeps each header's match
+rather than matching it twice (a typing change: siftd's second match could
+not fail, but a type checker cannot see that).
 
 Aider appends every session for a project to one history file, so this is a
 session-strategy adapter: the source is a growing container of conversations,
@@ -123,7 +125,8 @@ def read_aider(bundle: Bundle) -> Iterator[_Unit]:
         return
     text = decode_text(b"".join(line.data for line in bundle.lines), errors="replace")
     lines = text.split("\n")
-    headers = [index for index, line in enumerate(lines) if _SESSION_RE.match(line)]
+    stamps = {index: match.group(1) for index, line in enumerate(lines) if (match := _SESSION_RE.match(line))}
+    headers = list(stamps)
     if not headers:
         if text.strip():
             yield _Unit("outside", text=text.strip(), line=1)
@@ -132,9 +135,9 @@ def read_aider(bundle: Bundle) -> Iterator[_Unit]:
     if before:
         yield _Unit("outside", text=before, line=1)
     for number, first in enumerate(headers):
-        stamp = _SESSION_RE.match(lines[first]).group(1)
+        stamp = stamps[first]
         following = headers[number + 1] if number + 1 < len(headers) else None
-        next_stamp = _SESSION_RE.match(lines[following]).group(1) if following is not None else None
+        next_stamp = stamps[following] if following is not None else None
         yield _Unit("session", line=first + 1, stamp=stamp, next_stamp=next_stamp)
         end = following if following is not None else len(lines)
         yield from _body_units(lines[first + 1 : end], first + 2)

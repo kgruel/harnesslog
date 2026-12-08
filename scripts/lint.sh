@@ -7,7 +7,7 @@ main() {
     cd "$PROJECT_ROOT"
 
     step "Types"
-    run_uv ty check src/ > /dev/null 2>&1 && ok || { fail; run_uv ty check src/; exit 1; }
+    run_uv ty check --error-on-warning src/ > /dev/null 2>&1 && ok || { fail; run_uv ty check --error-on-warning src/; exit 1; }
 
     step "Ruff"
     run_uv ruff check src/ tests/ examples/ --fix > /dev/null 2>&1 && ok || { fail; run_uv ruff check src/ tests/ examples/; exit 1; }
