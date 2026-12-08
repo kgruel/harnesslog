@@ -19,6 +19,7 @@ classifiers = [
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.100",
     "pytest>=8.0",
     "pytest-xdist",
     "ruff>=0.4",
