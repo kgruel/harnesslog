@@ -227,7 +227,8 @@ class AntigravityDecoder:
         self._responded = False
 
     def decode(self, unit: dict) -> list[Record]:
-        at = unit.get("created_at") or None
+        raw_at = unit.get("created_at")
+        at = raw_at if isinstance(raw_at, str) and raw_at else None
         kind = unit.get("type")
         if not isinstance(kind, str):
             return _timed(at, Unknown(reason="no type"))
@@ -247,7 +248,8 @@ class AntigravityDecoder:
 
     def decode_turn(self, unit: dict) -> list[Record]:
         """The prompt or planner declaration in a step, also consumed by live follow."""
-        at = unit.get("created_at") or None
+        raw_at = unit.get("created_at")
+        at = raw_at if isinstance(raw_at, str) and raw_at else None
         if unit.get("type") == "USER_INPUT":
             return self._user(unit, at)
         if unit.get("type") == "PLANNER_RESPONSE":
@@ -263,7 +265,7 @@ class AntigravityDecoder:
 
     def _planner(self, unit: dict, at: str | None) -> list[Record]:
         step = unit.get("step_index")
-        if not isinstance(step, int):
+        if not isinstance(step, int) or isinstance(step, bool):
             return _timed(at, Unknown(reason="PLANNER_RESPONSE:no-step_index"))
         # Declarations the previous turn never resulted stay unresolved.
         self._pending.clear()
@@ -275,7 +277,10 @@ class AntigravityDecoder:
         if text := unit.get("content"):
             content.append(ContentBlock(block_type="text", content={"text": text}))
         calls: list[Record] = []
-        for n, tc in enumerate(unit.get("tool_calls") or []):
+        raw_calls = unit.get("tool_calls")
+        for n, tc in enumerate(raw_calls if isinstance(raw_calls, list) else ()):
+            if not isinstance(tc, dict):
+                continue
             name = tc.get("name", "unknown")
             tool_input = _parse_tool_args(tc.get("args") or {})
             call_id = f"{step}:{n}"
@@ -310,11 +315,12 @@ class AntigravityDecoder:
 
     def _result(self, unit: dict, at: str | None) -> list[Record]:
         step = unit.get("step_index")
-        if not isinstance(step, int):
+        if not isinstance(step, int) or isinstance(step, bool):
             return _timed(at, Unknown(reason="result:no-step_index"))
         call_id = self._pending.popleft() if self._pending else f"{step}:result"
         status = unit.get("status")
-        content = unit.get("content") or ""
+        raw_content = unit.get("content")
+        content = raw_content if isinstance(raw_content, str) else ""
         attributes: dict[str, str] = {}
         if error := unit.get("error"):
             attributes["error"] = str(error)
@@ -324,7 +330,7 @@ class AntigravityDecoder:
         if status == "ERROR":
             return [ToolResultRec(at=at, call_id=call_id, result=result, status="error", attributes=attributes)]
         # RUNNING, or a status not yet seen: the call is still in flight.
-        if status == "RUNNING" and (started := _TASK_STARTED_RE.search(content)):
+        if status == "RUNNING" and isinstance(content, str) and (started := _TASK_STARTED_RE.search(content)):
             attributes["background_task_id"] = started.group(1)
             self._open_tasks[started.group(1)] = call_id
         return [
@@ -334,7 +340,8 @@ class AntigravityDecoder:
         ]
 
     def _system(self, unit: dict, at: str | None) -> list[Record]:
-        content = unit.get("content") or ""
+        raw_content = unit.get("content")
+        content = raw_content if isinstance(raw_content, str) else ""
         finished = _TASK_FINISHED_RE.search(content)
         if finished is None:
             return _skipped(at, "system-message:other")

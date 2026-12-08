@@ -240,6 +240,8 @@ def parse_block(block, *, filter_binary: bool = True) -> ContentBlock:
     """
     if isinstance(block, str):
         return ContentBlock(block_type="text", content={"text": block})
+    if not isinstance(block, dict):
+        return ContentBlock(block_type="unknown", content={"raw": block})
 
     if filter_binary:
         block = filter_binary_block(block)

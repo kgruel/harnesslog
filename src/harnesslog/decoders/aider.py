@@ -34,7 +34,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from harnesslog._lift import decode_text, local_to_utc
+from harnesslog._lift import decode_text, local_to_utc, to_utc
 from harnesslog.harness import Bundle, Harness
 from harnesslog.lines import Line
 from harnesslog.records import Ignored, PatchRec, PromptRec, Record, ResponseRec, Session, Unknown, UsageRec
@@ -127,7 +127,11 @@ def read_aider(bundle: Bundle) -> Iterator[_Unit]:
         return
     text = decode_text(b"".join(line.data for line in bundle.lines if line.data is not None), errors="replace")
     lines = text.split("\n")
-    stamps = {index: match.group(1) for index, line in enumerate(lines) if (match := _SESSION_RE.match(line))}
+    stamps = {
+        index: match.group(1)
+        for index, line in enumerate(lines)
+        if (match := _SESSION_RE.match(line)) and _valid_stamp(match.group(1))
+    }
     headers = list(stamps)
     if not headers:
         if text.strip():
@@ -284,6 +288,14 @@ def _external_id(digest: str, stamp: str, ordinal: int) -> str:
     """Aider's header resolves to the second, so the second and later sessions opened in one second get ``#n``."""
     base = f"{NAME}::{digest}::{stamp}"
     return base if ordinal == 1 else f"{base}#{ordinal}"
+
+
+def _valid_stamp(value: str) -> bool:
+    try:
+        to_utc(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _token_counts(text: str) -> tuple[int, int, str | None] | None:

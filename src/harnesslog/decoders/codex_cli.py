@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path, PurePath
 
-from harnesslog._lift import discover_files, parse_block, parse_json_args
+from harnesslog._lift import discover_files, json_integer, parse_block, parse_json_args
 from harnesslog.assembly import read_jsonl
 from harnesslog.harness import Bundle, Harness, SessionKey
 from harnesslog.records import (
@@ -232,7 +232,8 @@ class CodexDecoder:
 
     def decode(self, unit: dict) -> list[Record]:
         self._units += 1
-        at = unit.get("timestamp") or None
+        raw_at = unit.get("timestamp")
+        at = raw_at if isinstance(raw_at, str) and raw_at else None
         if at is not None:
             self._first_at = at if self._first_at is None or at < self._first_at else self._first_at
             self._last_at = at if self._last_at is None or at > self._last_at else self._last_at
@@ -327,10 +328,10 @@ class CodexDecoder:
             return self._tool_call(payload, at, item == "custom_tool_call")
         if item in ("function_call_output", "custom_tool_call_output"):
             call_id = payload.get("call_id")
-            if not call_id:
+            if not isinstance(call_id, str) or not call_id:
                 return [Unknown(reason=f"response_item/{item}:no-call_id")]
             return [ToolResultRec(at=at, call_id=call_id, result={"output": payload.get("output", "")})]
-        if item in _IGNORED_ITEM_TYPES:
+        if isinstance(item, str) and item in _IGNORED_ITEM_TYPES:
             return [Ignored(reason=f"response_item/{item}")]
         return [Unknown(reason=f"response_item:{item}")]
 
@@ -349,8 +350,10 @@ class CodexDecoder:
         return [Unknown(reason=f"response_item/message:role:{role}")]
 
     def _tool_call(self, payload: dict, at: str | None, custom: bool) -> list[Record]:
-        name = payload.get("name", "unknown")
-        call_id = payload.get("call_id") or None
+        raw_name = payload.get("name", "unknown")
+        name = raw_name if isinstance(raw_name, str) else str(raw_name)
+        raw_call_id = payload.get("call_id")
+        call_id = raw_call_id if isinstance(raw_call_id, str) and raw_call_id else None
         if custom:
             raw = payload.get("input", "")
             tool_input = raw if isinstance(raw, dict) else {"raw": raw}
@@ -383,7 +386,7 @@ class CodexDecoder:
             if not attributes:
                 return [Ignored(reason="event_msg/task_complete:no-duration")]
             return [PatchRec(at=at, attributes=attributes)]
-        if event in _IGNORED_EVENT_TYPES:
+        if isinstance(event, str) and event in _IGNORED_EVENT_TYPES:
             return [Ignored(reason=f"event_msg/{event}")]
         return [Unknown(reason=f"event_msg:{event}")]
 
@@ -400,18 +403,18 @@ class CodexDecoder:
             if total == self._last_total:
                 return [Ignored(reason="event_msg/token_count:re-emitted")]
             self._last_total = total
-        input_tokens = last.get("input_tokens")
-        output_tokens = last.get("output_tokens")
+        input_tokens = json_integer(last.get("input_tokens"))
+        output_tokens = json_integer(last.get("output_tokens"))
         if input_tokens is None and output_tokens is None:
             return [Ignored(reason="event_msg/token_count:no-token-counts")]
         details: dict[str, int] = {}
-        cached = last.get("cached_input_tokens")
+        cached = json_integer(last.get("cached_input_tokens"))
         if cached is not None:
             for key in _CACHE_ATTRIBUTE_KEYS:
-                details[key] = int(cached)
-        reasoning = last.get("reasoning_output_tokens")
+                details[key] = cached
+        reasoning = json_integer(last.get("reasoning_output_tokens"))
         if reasoning is not None:
-            details["reasoning_output_tokens"] = int(reasoning)
+            details["reasoning_output_tokens"] = reasoning
         return [
             UsageRec(
                 at=at,

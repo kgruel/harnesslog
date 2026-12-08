@@ -155,7 +155,8 @@ class PiDecoder:
         kind = unit.get("type")
         if not isinstance(kind, str):
             return [Unknown(reason="no type")]
-        at = unit.get("timestamp") or None
+        raw_at = unit.get("timestamp")
+        at = raw_at if isinstance(raw_at, str) and raw_at else None
         if kind == "session":
             self._session_id = unit.get("id") or None
             return [Meta(at=at, workspace_path=unit.get("cwd") or None)]

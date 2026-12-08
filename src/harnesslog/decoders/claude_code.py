@@ -467,7 +467,8 @@ class ClaudeDecoder:
         role = effective_role(unit)
         message = unit.get("message")
         message = message if isinstance(message, dict) else {}
-        at = unit.get("timestamp") or None
+        raw_at = unit.get("timestamp")
+        at = raw_at if isinstance(raw_at, str) and raw_at else None
         blocks = _normalize_content(message.get("content"))
         if role == "user":
             out.extend(self._user(unit, at, blocks))

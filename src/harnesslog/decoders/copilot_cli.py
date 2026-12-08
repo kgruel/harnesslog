@@ -171,7 +171,8 @@ class CopilotDecoder:
         self._branch: str | None = None
 
     def decode(self, unit: dict) -> list[Record]:
-        at = unit.get("timestamp") or None
+        raw_at = unit.get("timestamp")
+        at = raw_at if isinstance(raw_at, str) and raw_at else None
         records = self._decode(unit, at)
         if at is not None and all(isinstance(r, (Ignored, Unknown)) for r in records):
             return [Meta(at=at), *records]
