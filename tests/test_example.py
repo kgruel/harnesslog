@@ -13,7 +13,6 @@ sys.path.insert(0, str(ROOT / "examples"))
 from rexdesk_claude_transcript import Transcript  # noqa: E402
 
 SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0"
-HARNESS_ALIAS = "shell.execute"  # Claude Code's Bash, through the harness's own aliases
 
 
 def _log(tmp_path):
@@ -49,8 +48,26 @@ def test_the_example_builds_rexdesk_items_named_by_byte_offset(tmp_path):
         offset = int(item["name"].rsplit("/", 1)[1].split(".")[0])
         assert offset == 0 or data[offset - 1 : offset] == b"\n"
     assert SECRET not in json.dumps(t.items) and "[redacted]" in t.items[0]["text"]
-    assert t.items[2]["tool"] == HARNESS_ALIAS and t.items[2]["status"] == "success"
+    assert t.items[2]["tool"] == "Bash" and t.items[2]["status"] == "success"  # the log's own name, as rex-desk shows
     assert t.title == "Push the branch"
+
+
+def test_the_example_drops_sidechain_turns_and_compact_summaries_from_a_parent_log(tmp_path):
+    """Neither flag is on the decoder's records; the example reads both from the raw line."""
+    path = tmp_path / "-home-me-proj" / "0a1b2c3d.jsonl"
+    path.parent.mkdir(parents=True)
+
+    def user(uuid, text, **flags):
+        return {"type": "user", "sessionId": "0a1b2c3d", "uuid": uuid, "timestamp": "2026-12-07T10:00:00Z",
+                "message": {"role": "user", "content": text}, **flags}
+
+    units = [user("u1", "the person typed this"), user("u2", "a sub-agent's prompt", isSidechain=True),
+             user("u3", "This session is being continued...", isCompactSummary=True), user("u4", "and this")]
+    path.write_text("".join(json.dumps(u) + "\n" for u in units))
+    t = Transcript(path)
+    t.refresh()
+    assert t.parent is None
+    assert [item["text"] for item in t.items] == ["the person typed this", "and this"]
 
 
 def test_the_example_rereads_when_the_subagent_meta_arrives(tmp_path):
