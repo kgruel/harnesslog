@@ -318,6 +318,12 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                     assert tc.attributes["completed_at"] == exp_c
             else:
                 assert tc.result is None and tc.status == "pending"
+        # Relabelled tool_use markers in content stay unique for distinct calls on the same response
+        tool_ids = [b.content["id"] for b in r.content if b.block_type == "tool_use" and isinstance(b.content, dict)]
+        call_ext_ids = {tc.external_id for tc in r.tool_calls if tc.external_id is not None}
+        for tc in r.tool_calls:
+            if tc.attributes.get(T.CALL_OCCURRENCE_ATTRIBUTE) and tc.external_id in tool_ids:
+                assert tc.external_id in call_ext_ids
 
     seqs = [e.sequence for e in [*conv.prompts, *resps, *(c for r in resps for c in r.tool_calls)]]
     assert all(s is not None for s in seqs) and len(seqs) == len(set(seqs))

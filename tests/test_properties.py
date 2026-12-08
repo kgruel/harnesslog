@@ -15,6 +15,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 import harnesslog as hl
+from harnesslog._lift import load_jsonl_text, parse_block
 from harnesslog.assembly import jsonl_units
 from harnesslog.decoders import HARNESSES
 from harnesslog.records import Disposition, Ignored, Malformed, PromptRec, Session, Unknown
@@ -132,11 +133,16 @@ def test_jsonl_units_and_line_accounting_with_erased_lines(kinds: list[str], hel
         def decode(self, _unit):
             return []
 
-    decoded = list(hl.decode_units(units, _Empty()))
-    assert len(decoded) == len(units)
-    for (_, u), (at, rec, ln) in zip(units, decoded, strict=True):
+        def finish(self):
+            return [Ignored(reason="end")]
+
+    decoded = list(hl.decode(units, _Empty()))
+    assert len(decoded) == len(units) + 1
+    assert decoded[-1][0] == hl.At("end", None, None, None, 0) and decoded[-1][1] == Ignored(reason="end")
+    for (_, u), (at, rec, ln) in zip(units, decoded[:-1], strict=True):
         assert isinstance(rec, Unknown) and rec.reason == ("malformed" if isinstance(u, Malformed) else "unrecognized")
         assert ln is not None and (at.line, at.offset) == (ln.n, ln.offset)
+        assert {at: 1}[at] == 1  # At is hashable value
 
 
 @given(
@@ -302,7 +308,9 @@ def test_parse_zone_rejects_invalid_values(bad: object) -> None:
         hl.parse_zone(bad)
 
 
-def test_cache_key_tz_and_non_cacheable_contracts() -> None:
+def test_cache_key_tz_and_non_cacheable_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
+    import harnesslog.cachekey
+
     class _CustomTz(tzinfo):
         def utcoffset(self, dt):
             return timedelta(hours=1)
@@ -313,13 +321,18 @@ def test_cache_key_tz_and_non_cacheable_contracts() -> None:
     log = b"# aider chat started at 2026-12-07 10:00:00\n"
     with pytest.raises(ValueError, match="timezone"):
         hl.cache_key(hl.Bundle.of(AIDER, "p/.aider.chat.history.md", log))
+    with pytest.raises(ValueError, match="timezone"):
+        list(hl.records(hl.Bundle.of(AIDER, "p/.aider.chat.history.md", log)))
     with pytest.raises(ValueError, match="cannot name timezone"):
         hl.cache_key(hl.Bundle.of(AIDER, "p/.aider.chat.history.md", log, tz=_CustomTz(), identity_path="/x"))
     with pytest.raises(hl.NotCacheable):
         hl.cache_key(hl.Bundle(BY_NAME["opencode"], PurePath("opencode.db")))
     a = hl.Bundle.of(AIDER, "p/.aider.chat.history.md", log, tz=timezone(timedelta(hours=5), "LBL"), identity_path="/x")
     b = hl.Bundle.of(AIDER, "p/.aider.chat.history.md", log, tz=timezone(timedelta(hours=-5), "LBL"), identity_path="/x")
-    assert hl.cache_key(a) != hl.cache_key(b)
+    base = hl.cache_key(a)
+    assert base != hl.cache_key(b)
+    monkeypatch.setattr(harnesslog.cachekey, "IR_VERSION", harnesslog.cachekey.IR_VERSION + 1)
+    assert hl.cache_key(a) != base
 
 
 # --- 4. Harness.key() path parsing -------------------------------------------
@@ -373,3 +386,13 @@ def test_bundle_is_frozen_and_assemble_is_deterministic(raw: bytes) -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
         bundle.held = b"mutated"  # type: ignore[misc]
     assert hl.assemble(bundle) == hl.assemble(bundle)
+
+
+@given(s=st.text(max_size=24), lines=st.lists(st.sampled_from(['{"a":1}', "[1,2]", "42", '"s"', "{bad", ""]), max_size=12))
+@_FAST
+def test_lift_parse_block_and_load_jsonl_text(s: str, lines: list[str]) -> None:
+    blk = parse_block(s)
+    assert blk.block_type == "text" and blk.content == {"text": s}
+    assert parse_block(None).block_type == "unknown"
+    parsed = load_jsonl_text("\n".join(lines))
+    assert parsed == [{"a": 1}] * sum(ln == '{"a":1}' for ln in lines)
