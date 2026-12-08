@@ -81,7 +81,11 @@ def _read_role(path: Path) -> bytes | dict[str, bytes] | None:
     """A file's bytes, a directory's files (name to bytes, not recursive), or None when absent."""
     if path.is_dir():
         files: dict[str, bytes] = {}
-        for entry in sorted(path.iterdir()):
+        try:
+            entries = sorted(path.iterdir())
+        except OSError:  # removed since is_dir()
+            return None
+        for entry in entries:
             if entry.is_file():
                 try:
                     files[entry.name] = entry.read_bytes()
@@ -154,7 +158,11 @@ class Follower:
     input changed (Claude's sub-agent ``meta.json`` written after the log began,
     an Antigravity task log completed after the line that names it), or an
     extracted fact changed. On a reset the source is decoded again from the
-    start and every record from line ``since`` on is returned again.
+    start and every record from line ``since`` on is returned again. ``since``
+    numbers the lines of the file the follower first read: once that file is
+    replaced or truncated, its numbers name none of the new file's lines, so
+    ``since`` becomes 1 and every record of the new file is returned. Nothing
+    is retracted before a line has been read, so a change found then is no reset.
 
     Lines decode as they complete, so the records equal those of decoding the
     whole file, with two stated exceptions: no ``finish()`` records (the end of
@@ -177,6 +185,8 @@ class Follower:
     ) -> None:
         if not (harness.lines and harness.unit_per_line):
             raise ValueError(f"{harness.name} cannot be followed line by line; decode it whole with open_file")
+        if harness.local_time and tz is None:
+            raise ValueError(f"{harness.name} writes local wall time: name the zone it was written in (tz=...)")
         self.harness = harness
         self.path = Path(path)
         self.since = since
@@ -210,7 +220,10 @@ class Follower:
         sigs: dict[str, object] = {}
         for role, path in self._side_paths.items():
             if path.is_dir():
-                sigs[role] = tuple((e.name, _signature(e)) for e in sorted(path.iterdir()) if e.is_file())
+                try:
+                    sigs[role] = tuple((e.name, _signature(e)) for e in sorted(path.iterdir()) if e.is_file())
+                except OSError:  # removed since is_dir()
+                    sigs[role] = None
             else:
                 sigs[role] = _signature(path)
         return sigs
@@ -236,16 +249,19 @@ class Follower:
         except OSError:
             return [], False
         identity = (st.st_dev, st.st_ino)
-        if (self._identity is not None and identity != self._identity) or st.st_size < self._offset:
-            reset = True
-        elif self._changed_beside():
-            reset = True
-        if reset:
+        replaced = (self._identity is not None and identity != self._identity) or st.st_size < self._offset
+        if replaced or self._changed_beside():
+            reset = self._offset > 0  # before any line was read there is nothing to retract
+            if replaced:
+                self.since = 1  # the new file's line numbers are not the old file's
             self._start()
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self._offset)
+                data = f.read()
+        except OSError:  # removed or replaced since the stat: read it at the next poll
+            return [], reset
         self._identity = identity
-        with open(self.path, "rb") as f:
-            f.seek(self._offset)
-            data = f.read()
         lines, _held = split_lines(data, first=self._next_line, offset=self._offset)
         if not lines:
             return [], reset

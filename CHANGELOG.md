@@ -20,7 +20,8 @@
   Code sub-agent). `Assembly.key_disagreements` names the conversations whose
   own ids state another session.
 - `Follower`: a live tail that resets when the file is replaced or truncated,
-  or when a side input or fact changes. `SideCache`: the caller's memo for
+  or when a side input or fact changes. `since` numbers the first file's lines:
+  after a replacement or truncation every line of the new file is returned. `SideCache`: the caller's memo for
   shared side stores; an entry also watches the files a store keeps beside it
   (a SQLite database's write-ahead log), so a commit not yet checkpointed is seen.
 - `CREDENTIAL` and `CREDENTIAL_BYTES`, from rex-desk.
