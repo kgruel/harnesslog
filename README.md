@@ -164,7 +164,7 @@ and the source type changed; each module's docstring says what else changed.
 |---|---|
 | `tree.py` | `domain/models.py` (its `Harness` is `HarnessInfo` here) |
 | `records.py` | `adapters/records.py` |
-| `assembly.py` | `adapters/assembly.py`; the driving section is new (bundles, addresses, line accounting, inputs, cache key) |
+| `assembly.py` | `adapters/assembly.py`; its driving section is rewritten (bundles, addresses, line accounting) |
 | `decoders/claude_code.py` | `adapters/claude_code.py`, without the live-git branch fallback and peek enrichment; the sub-agent sidecar is a side input |
 | `decoders/codex_cli.py` | `adapters/codex_cli.py` |
 | `decoders/pi_agent.py` | `adapters/pi_agent.py`, without `_parse_records` |
@@ -175,7 +175,7 @@ and the source type changed; each module's docstring says what else changed.
 | `decoders/copilot_cli.py`, `decoders/_copilot_accounting.py` | `adapters/copilot_cli.py`, `adapters/_copilot_accounting.py` |
 | `_lift.py` | helpers from `adapters/sdk.py`, `adapters/_jsonl.py`, `safecall.py`, `dateparse.py`, `content/filters.py`, `domain/peek.py` (each marked) |
 | `credentials.py` | rex-desk `rexdesk/tap.py` lines 49 and 52 |
-| `lines.py`, `harness.py`, `edge.py` | new |
+| `lines.py`, `harness.py`, `edge.py`, `cachekey.py` | new |
 | `tests/fixtures/adapters/` | siftd's 48 non-web goldens, unchanged |
 | `tests/lifted/` | siftd's adapter tests, bodies unchanged, through `siftd_shim.py` |
 | `tests/test_tool_aliases.py` | siftd `tests/architecture/test_tool_aliases.py`, properties 2 and 3 (property 1 needs siftd's `CANONICAL_TOOLS` and runs in the parity lane) |

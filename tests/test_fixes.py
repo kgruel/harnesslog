@@ -234,7 +234,7 @@ def test_the_held_tail_enters_neither_the_inputs_nor_the_cache_key():
 def test_the_versions_and_the_facts_enter_the_cache_key(monkeypatch):
     import dataclasses
 
-    import harnesslog.assembly
+    import harnesslog.cachekey
 
     bundle = Bundle.of(ANTIGRAVITY, "r/brain/c1/.system_generated/logs/transcript_full.jsonl",
                        jsonl(_antigravity_step(0, "USER_INPUT", source="USER_EXPLICIT", content="go")),
@@ -242,7 +242,7 @@ def test_the_versions_and_the_facts_enter_the_cache_key(monkeypatch):
     base = cache_key(bundle)
     assert cache_key(dataclasses.replace(bundle, harness=dataclasses.replace(ANTIGRAVITY, version=2))) != base
     assert cache_key(dataclasses.replace(bundle, facts={"model": "m-2", "workspace": "/repo"})) != base
-    monkeypatch.setattr(harnesslog.assembly, "IR_VERSION", harnesslog.assembly.IR_VERSION + 1)
+    monkeypatch.setattr(harnesslog.cachekey, "IR_VERSION", harnesslog.cachekey.IR_VERSION + 1)
     assert cache_key(bundle) != base
 
 

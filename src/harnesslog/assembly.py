@@ -5,7 +5,8 @@ assembler and the placement rules below are unchanged. What changed is the
 driving section at the end: a decode reads a :class:`~harnesslog.harness.Bundle`
 rather than opening a path, every record carries its :class:`~harnesslog.lines.At`
 address and the line it came from, and the ledger also accounts for every line
-and names every input (see :class:`Ledger`).
+and names every input (see :class:`Ledger`). The inputs and the cache key over
+them are new, and live in :mod:`harnesslog.cachekey`.
 
 Every adapter used to carry four jobs in one stateful ``parse()``: decoding its
 format, deciding conversation identity, building the Prompt -> Response tree,
@@ -86,17 +87,14 @@ Placement rules, which are the decisions the adapters each used to make alone:
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import timedelta, timezone, tzinfo
-from pathlib import PurePath
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from harnesslog._lift import DecodeError, to_utc
+from harnesslog.cachekey import inputs
 from harnesslog.harness import Bundle, Decoder, SessionKey
 from harnesslog.lines import At, Line
 from harnesslog.records import (
@@ -130,9 +128,6 @@ from harnesslog.tree import (
     ToolCall,
     Usage,
 )
-
-#: The version of the record and tree types. Bumped whenever their shape or meaning changes.
-IR_VERSION = 1
 
 
 class AssemblyError(DecodeError):
@@ -946,100 +941,3 @@ def _line_accounting(bundle: Bundle, starts: set[int], malformed: set[int]) -> C
         lines["held"] += 1
     return +lines
 
-
-# --- Inputs and the cache key ----------------------------------------------------
-
-
-def inputs(bundle: Bundle) -> tuple[tuple[str, str | None, int], ...]:
-    """``(role, sha256, size)`` for every input a decode of ``bundle`` reads.
-
-    ``primary`` is the source's decoded lines (the held tail is not read). Each
-    side role follows as ``side:<role>``: every role the harness declares for
-    the path, and any other the bundle holds. A file's sha256 (None when absent
-    or not given), or for a directory the sha256 of its sorted
-    ``(name, sha256, size)`` listing. Each extracted fact is ``fact:<name>``, the
-    sha256 of its canonical JSON. The three prefixes keep the names apart. A
-    harness whose reader opens its own source has no inputs to name.
-    """
-    h = bundle.harness
-    if not h.lines:
-        return ()
-    primary = hashlib.sha256()
-    size = 0
-    for line in bundle.lines:
-        primary.update(line.data)
-        size += len(line.data)
-    out: list[tuple[str, str | None, int]] = [("primary", primary.hexdigest(), size)]
-    for role in sorted(set(h.side_inputs(PurePath(bundle.path))) | set(bundle.side)):
-        out.append((f"side:{role}", *_digest_side(bundle.side.get(role))))
-    for name in sorted(bundle.facts):
-        data = _canonical(bundle.facts[name])
-        out.append((f"fact:{name}", hashlib.sha256(data).hexdigest(), len(data)))
-    return tuple(out)
-
-
-def _digest_side(value: bytes | Mapping[str, bytes] | None) -> tuple[str | None, int]:
-    if value is None:
-        return None, 0
-    if isinstance(value, bytes):
-        return hashlib.sha256(value).hexdigest(), len(value)
-    listing = [[name, hashlib.sha256(data).hexdigest(), len(data)] for name, data in sorted(value.items())]
-    return hashlib.sha256(_canonical(listing)).hexdigest(), sum(len(data) for data in value.values())
-
-
-def _canonical(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-
-
-class NotCacheable(DecodeError):
-    """The bundle's decode reads inputs the bundle does not hold, so no key can cover them."""
-
-
-def cache_key(bundle: Bundle) -> str:
-    """A key for a cache of ``assemble(bundle)``: equal keys mean equal output.
-
-    The preimage names everything a decode reads: the inputs (see
-    :func:`inputs`), the path it parses (with the session key the path
-    carries, and the identity path a format digests into its ids), the
-    timezone (see :func:`zone`), the harness and its version, and
-    :data:`IR_VERSION`. It carries its own label and version, so a change of
-    rule is a change of key. A bundle that cannot be decoded has no key: a
-    local-time harness's bundle must name its zone.
-    """
-    h = bundle.harness
-    if not h.lines:
-        raise NotCacheable(f"{h.name} reads its own source; its decode is not a function of the bundle")
-    if h.local_time and bundle.tz is None:
-        raise ValueError(f"{h.name} writes local wall time: the bundle must name its timezone (tz=...)")
-    key = bundle.key
-    preimage = {
-        "label": "decode-cache-key",
-        "v": 1,
-        "ir": IR_VERSION,
-        "harness": h.name,
-        "harness_version": h.version,
-        "inputs": [list(i) for i in inputs(bundle)],
-        "path": str(bundle.path),
-        "identity_path": bundle.identity_path,
-        "key": None if key is None else [key.harness, key.sid, key.parent],
-        "tz": zone(bundle.tz),
-    }
-    return hashlib.sha256(_canonical(preimage)).hexdigest()
-
-
-def zone(tz: tzinfo | None) -> list[str | int] | None:
-    """What a timezone means to a decode, as a value: equal values convert local times alike.
-
-    ``["iana", key]`` for a ``zoneinfo.ZoneInfo`` loaded by key, and
-    ``["offset", microseconds]`` for a ``datetime.timezone``, whose name is only
-    a label (two offsets may share one). None for no zone. Any other zone is
-    refused: its name does not say what it does.
-    """
-    if tz is None:
-        return None
-    if isinstance(tz, ZoneInfo) and tz.key:
-        return ["iana", tz.key]
-    if isinstance(tz, timezone):
-        offset = tz.utcoffset(None)
-        return ["offset", offset // timedelta(microseconds=1)]
-    raise ValueError(f"cannot name timezone {tz!r}; use zoneinfo.ZoneInfo or datetime.timezone")

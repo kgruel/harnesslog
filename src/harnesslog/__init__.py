@@ -8,19 +8,16 @@ working name.
 
 from harnesslog._lift import AdapterParseError, DecodeError
 from harnesslog.assembly import (
-    IR_VERSION,
     Assembler,
     Assembly,
     AssemblyError,
     Ledger,
-    NotCacheable,
     assemble,
-    cache_key,
     decode,
     decode_units,
-    inputs,
     records,
 )
+from harnesslog.cachekey import IR_VERSION, NotCacheable, cache_key, inputs
 from harnesslog.credentials import CREDENTIAL, CREDENTIAL_BYTES
 from harnesslog.edge import Follower, SideCache, discover, open_file, read_facts, read_side
 from harnesslog.harness import Bundle, Decoder, Harness, SessionKey
