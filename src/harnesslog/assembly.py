@@ -146,14 +146,15 @@ class Ledger:
 
     Two fields are harnesslog's own. ``lines`` accounts for every line of a
     source read as lines: ``unit`` (it starts a unit), ``malformed`` (it could
-    not be parsed, and became an Unknown), ``blank``, ``continued`` (inside a
-    unit that spans lines: Aider's markdown), ``unread`` (not blank, and no unit
-    began at or before it: Aider reads nothing from a file not named as a
-    history file) and ``held`` (the unterminated tail, not decoded). All but
-    ``held`` sum to the lines read. ``inputs`` names
-    every input the decode read, as ``(role, sha256, size)``: ``primary`` for the
-    source's lines, then ``side:<role>`` for each side role and ``fact:<name>``
-    for each extracted fact.
+    not be parsed, and became an Unknown), ``erased`` (``Line.data is None``),
+    ``blank``, ``continued`` (inside a unit that spans lines: Aider's markdown),
+    ``unread`` (not blank, and no unit began at or before it: Aider reads
+    nothing from a file not named as a history file) and ``held`` (the
+    unterminated tail, not decoded). All but ``held`` sum to the lines read.
+    ``inputs`` names every input the decode read, as ``(role, sha256, size)``:
+    ``primary`` for the source's live lines, ``erased`` (when any line is
+    erased) for the erased line numbers, then ``side:<role>`` for each side role
+    and ``fact:<name>`` for each extracted fact.
     """
 
     units: int = 0
@@ -819,8 +820,11 @@ def read_jsonl(bundle: Bundle) -> Iterator[tuple[Line, dict | Malformed]]:
 
 def jsonl_units(lines: Iterable[Line]) -> Iterator[tuple[Line, dict | Malformed]]:
     """Decode lines from a bundle or a live tail. Each line is decoded on its own:
-    a write truncated mid-character spoils only its own line, not the rest."""
+    a write truncated mid-character spoils only its own line, not the rest.
+    Erased lines (``data is None``) are skipped."""
     for line in lines:
+        if line.data is None:
+            continue
         try:
             stripped = line.data.decode("utf-8").strip()
         except UnicodeDecodeError as e:
@@ -931,7 +935,9 @@ def _line_accounting(bundle: Bundle, starts: set[int], malformed: set[int]) -> C
     for line in bundle.lines:
         if line.n in starts or line.n in malformed:
             continue
-        if not line.data.strip():
+        if line.data is None:
+            lines["erased"] += 1
+        elif not line.data.strip():
             lines["blank"] += 1
         elif first is not None and line.n > first:
             lines["continued"] += 1

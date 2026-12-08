@@ -265,7 +265,7 @@ class Follower:
         lines, _held = split_lines(data, first=self._next_line, offset=self._offset)
         if not lines:
             return [], reset
-        self._offset = lines[-1].offset + len(lines[-1].data)
+        self._offset += len(data) - len(_held)
         self._next_line = lines[-1].n + 1
         chunk = Bundle(
             self.harness,

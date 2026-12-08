@@ -27,7 +27,9 @@ from harnesslog import (
     cache_key,
     inputs,
     open_file,
+    parse_zone,
     records,
+    zone,
 )
 from harnesslog.records import Ignored, PromptRec
 
@@ -623,3 +625,176 @@ def test_decoding_never_asks_git_for_a_branch():
 def test_an_address_is_a_value():
     at = At("unit", 0, 1, 0, 0, "u1")
     assert {at: 1}[At("unit", 0, 1, 0, 0, "u1")] == 1
+
+
+# --- First-class erased lines and public zone / parse_zone ----------------------------------
+
+
+def test_erased_jsonl_lines_are_skipped_accounted_and_never_collide_in_cache_key():
+    """Line(n, None, None) is skipped by jsonl_units, counted under Ledger.lines['erased'],
+    keeps surviving lines' original n and offset, and never collides in cache_key with
+    shorter files, genuine blank lines, or other erased positions."""
+    u1, u2, u3 = user("first"), user("secret"), user("third")
+    raw = [jsonl(u1), jsonl(u2), jsonl(u3)]
+    full = Bundle.of(CLAUDE, "p/s1.jsonl", b"".join(raw))
+
+    erased_line2 = Bundle(
+        CLAUDE,
+        full.path,
+        (full.lines[0], Line(2, None, None), full.lines[2]),
+    )
+    shorter = Bundle.of(CLAUDE, "p/s1.jsonl", raw[0] + raw[2])
+    blank = Bundle.of(CLAUDE, "p/s1.jsonl", raw[0] + b"\n" + raw[2])
+    erased_line3 = Bundle(
+        CLAUDE,
+        full.path,
+        (full.lines[0], Line(2, full.lines[1].offset, raw[2]), Line(3, None, None)),
+    )
+
+    asm = assemble(erased_line2)
+    assert asm.ledger.lines == {"unit": 2, "erased": 1}
+    assert sum(asm.ledger.lines.values()) == len(erased_line2.lines)
+    assert [p.content[0].content["text"] for p in asm.conversations[0].prompts] == ["first", "third"]
+
+    # Surviving line 3 keeps its original line number and byte offset even though At.unit shifted.
+    recs = [(at.unit, at.line, at.offset, line) for at, rec, line in records(erased_line2) if isinstance(rec, PromptRec)]
+    assert [(u, ln, off) for u, ln, off, _ in recs] == [(0, 1, 0), (1, 3, len(raw[0]) + len(raw[1]))]
+    assert recs[1][3] == full.lines[2]
+
+    # inputs() records erased line numbers only when lines are erased.
+    assert [r for r, _, _ in inputs(full)] == ["primary", "side:meta"]
+    erased_inputs = dict((r, (sha, sz)) for r, sha, sz in inputs(erased_line2))
+    assert erased_inputs["erased"][1] == 1
+    assert erased_inputs["primary"] == dict((r, (sha, sz)) for r, sha, sz in inputs(shorter))["primary"]
+
+    # Erased iff data is None (offset may still be present on an erased tombstone).
+    erased_with_offset = Bundle(
+        CLAUDE,
+        full.path,
+        (full.lines[0], Line(2, full.lines[1].offset, None), full.lines[2]),
+    )
+    assert assemble(erased_with_offset).ledger.lines == {"unit": 2, "erased": 1}
+    assert cache_key(erased_with_offset) == cache_key(erased_line2)
+
+    # cache_key never collides with original, shorter file, blank-line file, or different erased position.
+    keys = {
+        "full": cache_key(full),
+        "erased_line2": cache_key(erased_line2),
+        "shorter": cache_key(shorter),
+        "blank": cache_key(blank),
+        "erased_line3": cache_key(erased_line3),
+    }
+    assert len(set(keys.values())) == len(keys), keys
+
+
+def test_all_erased_lines_differ_from_empty_and_blank_bundles():
+    empty = Bundle.of(CLAUDE, "p/s1.jsonl", b"")
+    blanks = Bundle.of(CLAUDE, "p/s1.jsonl", b"\n\n")
+    all_erased = Bundle(CLAUDE, empty.path, (Line(1, None, None), Line(2, None, None)))
+
+    asm = assemble(all_erased)
+    assert asm.conversations == []
+    assert asm.ledger.lines == {"erased": 2}
+    assert len({cache_key(empty), cache_key(blanks), cache_key(all_erased)}) == 3
+
+
+def test_erased_lines_in_aider_keep_surviving_addresses_and_ledger_balance():
+    raw = (
+        b"# aider chat started at 2026-12-07 10:00:00\n"
+        b"\n"
+        b"#### Fix bug\n"
+        b"\n"
+        b"First line.\n"
+        b"API_KEY=secret\n"
+        b"Second line.\n"
+        b"\n"
+        b"> Tokens: 1.2k sent, 0.3k received. Cost: $0.01 message, $0.01 session.\n"
+    )
+    full = Bundle.of(AIDER, "p/.aider.chat.history.md", raw, tz=UTC, identity_path="/p/.aider.chat.history.md")
+    assert full.lines[5].data == b"API_KEY=secret\n"
+    erased = Bundle(
+        AIDER,
+        full.path,
+        (*full.lines[:5], Line(6, None, None), *full.lines[6:]),
+        tz=UTC,
+        identity_path="/p/.aider.chat.history.md",
+    )
+
+    asm = assemble(erased)
+    assert asm.ledger.lines["erased"] == 1
+    assert sum(asm.ledger.lines.values()) == len(erased.lines)
+    reply = asm.conversations[0].prompts[0].responses[0].content[0].content["text"]
+    assert reply == "First line.\nSecond line."
+
+    # The tokens line (line 9) keeps its true original line number and byte offset.
+    token_at = next(at for at, rec, _ in records(erased) if type(rec).__name__ == "UsageRec")
+    assert (token_at.line, token_at.offset) == (full.lines[8].n, full.lines[8].offset)
+
+    # Does not collide with shorter or blank-line Aider logs.
+    shorter = Bundle.of(
+        AIDER,
+        full.path,
+        raw.replace(b"API_KEY=secret\n", b""),
+        tz=UTC,
+        identity_path="/p/.aider.chat.history.md",
+    )
+    blank = Bundle.of(
+        AIDER,
+        full.path,
+        raw.replace(b"API_KEY=secret\n", b"\n"),
+        tz=UTC,
+        identity_path="/p/.aider.chat.history.md",
+    )
+    assert len({cache_key(full), cache_key(erased), cache_key(shorter), cache_key(blank)}) == 4
+
+
+@pytest.mark.parametrize("tz", [
+    None,
+    UTC,
+    ZoneInfo("UTC"),
+    ZoneInfo("America/Chicago"),
+    ZoneInfo("Asia/Kolkata"),
+    timezone(timedelta(0)),
+    timezone(timedelta(hours=-5, minutes=-30)),
+    timezone(timedelta(hours=14)),
+    timezone(timedelta(microseconds=123456)),
+    timezone(-timedelta(hours=23, minutes=59, seconds=59, microseconds=999999)),
+])
+def test_zone_and_parse_zone_round_trip(tz):
+    encoded = zone(tz)
+    decoded = parse_zone(encoded)
+    assert zone(decoded) == encoded
+    if isinstance(tz, ZoneInfo):
+        assert isinstance(decoded, ZoneInfo) and decoded.key == tz.key
+    elif isinstance(tz, timezone):
+        assert isinstance(decoded, timezone) and decoded.utcoffset(None) == tz.utcoffset(None)
+    else:
+        assert decoded is None
+
+
+@pytest.mark.parametrize("bad", [
+    "",
+    "UTC",
+    0,
+    {},
+    [],
+    ["iana"],
+    ["iana", "UTC", "extra"],
+    ("iana", "UTC"),
+    ["unknown", "UTC"],
+    ["iana", 123],
+    ["iana", ""],
+    ["iana", "Not/A_Real_Zone"],
+    ["iana", "../etc/passwd"],
+    ["offset", True],
+    ["offset", False],
+    ["offset", 0.0],
+    ["offset", "0"],
+    ["offset", None],
+    ["offset", 86_400 * 1_000_000],
+    ["offset", -86_400 * 1_000_000],
+    ["offset", 10**30],
+])
+def test_parse_zone_rejects_invalid_values(bad):
+    with pytest.raises(ValueError):
+        parse_zone(bad)

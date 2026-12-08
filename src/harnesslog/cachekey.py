@@ -15,7 +15,7 @@ import json
 from collections.abc import Mapping
 from datetime import timedelta, timezone, tzinfo
 from pathlib import PurePath
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from harnesslog._lift import DecodeError
 from harnesslog.harness import Bundle
@@ -29,23 +29,33 @@ IR_VERSION = 1
 def inputs(bundle: Bundle) -> tuple[tuple[str, str | None, int], ...]:
     """``(role, sha256, size)`` for every input a decode of ``bundle`` reads.
 
-    ``primary`` is the source's decoded lines (the held tail is not read). Each
-    side role follows as ``side:<role>``: every role the harness declares for
-    the path, and any other the bundle holds. A file's sha256 (None when absent
-    or not given), or for a directory the sha256 of its sorted
+    ``primary`` is the source's live decoded lines (the held tail is not read;
+    erased lines carry no bytes). When any line is erased (``line.data is None``),
+    ``erased`` follows with the sha256 of the canonical JSON list of erased line
+    numbers and the count of erased lines, so a bundle with erased lines never
+    collides with a shorter file or a file with genuine blank lines. Each side
+    role follows as ``side:<role>``: every role the harness declares for the
+    path, and any other the bundle holds. A file's sha256 (None when absent or
+    not given), or for a directory the sha256 of its sorted
     ``(name, sha256, size)`` listing. Each extracted fact is ``fact:<name>``, the
-    sha256 of its canonical JSON. The three prefixes keep the names apart. A
-    harness whose reader opens its own source has no inputs to name.
+    sha256 of its canonical JSON. The prefixes keep the names apart. A harness
+    whose reader opens its own source has no inputs to name.
     """
     h = bundle.harness
     if not h.lines:
         return ()
     primary = hashlib.sha256()
     size = 0
+    erased: list[int] = []
     for line in bundle.lines:
-        primary.update(line.data)
-        size += len(line.data)
+        if line.data is None:
+            erased.append(line.n)
+        else:
+            primary.update(line.data)
+            size += len(line.data)
     out: list[tuple[str, str | None, int]] = [("primary", primary.hexdigest(), size)]
+    if erased:
+        out.append(("erased", hashlib.sha256(_canonical(erased)).hexdigest(), len(erased)))
     for role in sorted(set(h.side_inputs(PurePath(bundle.path))) | set(bundle.side)):
         out.append((f"side:{role}", *_digest_side(bundle.side.get(role))))
     for name in sorted(bundle.facts):
@@ -119,3 +129,30 @@ def zone(tz: tzinfo | None) -> list[str | int] | None:
         offset = tz.utcoffset(None)
         return ["offset", offset // timedelta(microseconds=1)]
     raise ValueError(f"cannot name timezone {tz!r}; use zoneinfo.ZoneInfo or datetime.timezone")
+
+
+def parse_zone(value: object) -> tzinfo | None:
+    """Inverse of :func:`zone`: reconstruct a timezone from its serialized value.
+
+    Accepts ``None``, ``["iana", key]`` (returning ``zoneinfo.ZoneInfo(key)``),
+    and ``["offset", microseconds]`` (returning
+    ``datetime.timezone(datetime.timedelta(microseconds=...))``). Rejects any
+    other shape, type, boolean offset, unknown IANA key, or out-of-range offset
+    with :class:`ValueError`.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) != 2:
+        raise ValueError(f"cannot parse timezone {value!r}")
+    kind, arg = value
+    if kind == "iana" and isinstance(arg, str):
+        try:
+            return ZoneInfo(arg)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"unknown IANA timezone {arg!r}") from exc
+    if kind == "offset" and isinstance(arg, int) and not isinstance(arg, bool):
+        try:
+            return timezone(timedelta(microseconds=arg))
+        except (OverflowError, ValueError) as exc:
+            raise ValueError(f"timezone offset out of range: {arg!r}") from exc
+    raise ValueError(f"cannot parse timezone {value!r}")

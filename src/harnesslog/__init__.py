@@ -17,7 +17,7 @@ from harnesslog.assembly import (
     decode_units,
     records,
 )
-from harnesslog.cachekey import IR_VERSION, NotCacheable, cache_key, inputs
+from harnesslog.cachekey import IR_VERSION, NotCacheable, cache_key, inputs, parse_zone, zone
 from harnesslog.credentials import CREDENTIAL, CREDENTIAL_BYTES
 from harnesslog.edge import Follower, SideCache, discover, open_file, read_facts, read_side
 from harnesslog.harness import Bundle, Decoder, Harness, SessionKey
@@ -51,8 +51,10 @@ __all__ = [
     "discover",
     "inputs",
     "open_file",
+    "parse_zone",
     "read_facts",
     "read_side",
     "records",
     "split_lines",
+    "zone",
 ]

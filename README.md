@@ -59,18 +59,23 @@ and so on) are exactly what siftd stores today.
   False for them), so their decode has no cache key.
 - **A line exists when its newline is written.** Lines are numbered from 1, keep
   their byte offset and their bytes including the newline, and concatenate back
-  to the source. Bytes after the last newline are *held*: not decoded, not
-  malformed, counted once in the ledger. `open_file` and `Follower` agree on
-  this, so a file and a live tail of it see the same lines.
+  to the source when none are erased. An erased line is a tombstone with
+  `data=None` (`offset` may also be `None`): readers skip it while surviving
+  lines keep their original numbers and byte offsets. Bytes after the last
+  newline are *held*: not decoded, not malformed, counted once in the ledger.
+  `open_file` and `Follower` agree on this, so a file and a live tail of it see
+  the same lines.
 - **Every line and every record is accounted for.** Each line is a unit's first
-  line, malformed, blank, inside a unit, or unread (no unit began at or before
-  it: Aider reads nothing from a file not named as a history file), once each
-  (`Ledger.lines`). Each unit yields at least one record (one it cannot decode
-  is `Unknown`), and each record has exactly one disposition
+  line, malformed, erased, blank, inside a unit, or unread (no unit began at or
+  before it: Aider reads nothing from a file not named as a history file), once
+  each (`Ledger.lines`). Each unit yields at least one record (one it cannot
+  decode is `Unknown`), and each record has exactly one disposition
   (`Ledger.dispositions`).
 - **Every record has an address.** `At` names the unit (its ordinal), the line
   the unit starts in and that line's byte offset, the record's index within the
   unit, and the source's own id for the unit when the format states one.
+  Because `At.unit` is a decode-order ordinal, it shifts when an earlier line is
+  erased; durable keys should use `(At.line, At.i)` or `(At.offset, At.i)`.
   `records()` also yields the raw `Line`, so a consumer can read what the
   decoder ignores. In a format of one unit per line, `(offset, i)` names a
   record uniquely. A line starts two units in one case only: Aider's history is
@@ -98,13 +103,15 @@ under [Formats](#formats). A consumer may keep three values:
   `assemble(bundle)`. Its preimage is compact, sorted-key JSON of
   `{"label": "decode-cache-key", "v": 1, "ir", "harness", "harness_version",
   "inputs", "path", "identity_path", "key", "tz"}`, where `inputs` is the
-  ledger's `(role, sha256, size)` list (`primary` for the decoded lines, not
-  the held tail; `side:<role>` for each side role the harness declares or the
-  bundle holds, with a null hash when absent; `fact:<name>` for each fact),
-  `key` is the path's session key, and `tz` is `["iana", key]` for a
-  `zoneinfo.ZoneInfo` or `["offset", microseconds]` for a `datetime.timezone`
-  (its name is only a label). Any other zone is refused, and so is a
-  local-time bundle with no zone. OpenCode and VS Code raise `NotCacheable`. A
+  ledger's `(role, sha256, size)` list (`primary` for the live decoded lines,
+  not the held tail; `erased` when any line is erased, carrying the sha256 of
+  the canonical JSON list of erased line numbers and their count; `side:<role>`
+  for each side role the harness declares or the bundle holds, with a null hash
+  when absent; `fact:<name>` for each fact), `key` is the path's session key,
+  and `tz` is `zone(bundle.tz)`: `["iana", key]` for a `zoneinfo.ZoneInfo` or
+  `["offset", microseconds]` for a `datetime.timezone` (its name is only a
+  label), inverted by `parse_zone(value)`. Any other zone is refused, and so is
+  a local-time bundle with no zone. OpenCode and VS Code raise `NotCacheable`. A
   change to the preimage's rule changes `v`. The key names a zone by its IANA
   key, not by the tzdata version that resolved it.
 
@@ -113,8 +120,9 @@ that harness, and the cost of re-decoding is bytes, not sessions: single Claude
 Code and Codex logs reach tens of megabytes.
 
 `Line` is this library's type: `(n, offset, data)`, numbered from 1, `data`
-with its newline, `offset` in bytes. It depends on no other library; a capture
-store whose lines have the same three facts converts with no loss.
+with its newline, `offset` in bytes, or `(n, None, None)` for an erased line.
+It depends on no other library; a capture store whose lines have the same three
+facts converts with no loss.
 
 ## Public API
 
@@ -122,6 +130,7 @@ store whose lines have the same three facts converts with no loss.
 records(bundle) -> Iterator[(At, Record, Line | None)]
 assemble(bundle) -> Assembly(conversations, ledger, key); Assembly.key_disagreements
 cache_key(bundle) -> str          inputs(bundle)          IR_VERSION
+zone(tz) -> list | None           parse_zone(value) -> tzinfo | None
 decode(units, decoder)            decode_units(units, decoder, *, start)
 Bundle(harness, path, lines, held, side, facts, tz, identity_path);  Bundle.of(harness, path, data, ...)
 Harness(name, info, version, roots, read, decoder, key, discover, claims, ...)

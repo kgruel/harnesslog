@@ -107,6 +107,8 @@ def read(bundle: Bundle) -> Iterator[tuple[Line | None, _Unit]]:
     """
     in_line: list[Line] = []
     for line in bundle.lines:
+        if line.data is None:
+            continue
         in_line.extend([line] * decode_text(line.data, errors="replace").count("\n"))
     for unit in read_aider(bundle):
         yield (in_line[unit.line - 1] if 0 < unit.line <= len(in_line) else None), unit
@@ -123,7 +125,7 @@ def read_aider(bundle: Bundle) -> Iterator[_Unit]:
     """
     if bundle.path.name != ".aider.chat.history.md":
         return
-    text = decode_text(b"".join(line.data for line in bundle.lines), errors="replace")
+    text = decode_text(b"".join(line.data for line in bundle.lines if line.data is not None), errors="replace")
     lines = text.split("\n")
     stamps = {index: match.group(1) for index, line in enumerate(lines) if (match := _SESSION_RE.match(line))}
     headers = list(stamps)

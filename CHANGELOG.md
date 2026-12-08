@@ -29,3 +29,11 @@
 - `CREDENTIAL` and `CREDENTIAL_BYTES`, from rex-desk.
 - `DecodeError` and `AdapterParseError` are public. VS Code's `read_lenient`
   yields `(line, unit)` pairs, as `read` does.
+- First-class erased lines: `Line.offset` and `Line.data` may be `None` (a line
+  is erased iff `data is None`). Line readers (`jsonl_units`, Aider) skip erased
+  lines while surviving lines keep their original `n` and `offset`,
+  `Ledger.lines` counts them under `"erased"`, and `inputs()` / `cache_key()`
+  record erased line numbers under `"erased"` so bundles with erased lines never
+  collide with shorter files or genuine blank lines.
+- `zone` and `parse_zone` are exported from `harnesslog` for lossless timezone
+  serialization round-trips.
