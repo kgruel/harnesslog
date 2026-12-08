@@ -72,7 +72,7 @@ _CACHE_ATTRIBUTE_KEYS = ("cached_input_tokens", "cache_read_input_tokens")
 _TASK_DURATION_KEYS = ("duration_ms", "time_to_first_token_ms")
 
 # Record types that are not conversation content. Each is Ignored by name; the
-# docstring of CodexDecoder says why, and tests/adapters/test_codex_cli.py keeps
+# docstring of CodexDecoder says why, and tests/lifted/test_codex_cli.py keeps
 # that table and these sets equal.
 _IGNORED_TOP_TYPES = frozenset({
     "token_usage_record",

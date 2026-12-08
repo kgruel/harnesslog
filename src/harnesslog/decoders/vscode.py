@@ -365,7 +365,7 @@ class VSCodeDecoder:
 
     A decoder holds only decoding state: the tool call ids it has already given
     a :class:`ToolCallRec`. Every unit kind and every response part kind in the
-    corpus is named in the table below; ``tests/adapters/test_vscode.py`` keeps
+    corpus is named in the table below; ``tests/lifted/test_vscode.py`` keeps
     the table and the code equal. The reader does the patch-log replay, so
     JSON and JSONL sessions of the same state decode to the same records.
 

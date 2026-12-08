@@ -74,7 +74,7 @@ TOOL_ALIASES: dict[str, str] = {
 }
 
 # Event types that are not conversation content. Each is Ignored by name; the
-# docstring of CopilotDecoder says why, and tests/adapters/test_copilot_cli.py
+# docstring of CopilotDecoder says why, and tests/lifted/test_copilot_cli.py
 # keeps that table and this set equal.
 _IGNORED_TYPES = frozenset({
     "session.info",

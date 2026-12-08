@@ -57,7 +57,7 @@ TOOL_ALIASES: dict[str, str] = {
 _PROVIDERS = {"openai-codex": "openai", "google-gemini-cli": "google"}
 
 # Record types with no conversation content, skipped by name. The decoder's
-# docstring says why, and tests/adapters/test_pi_agent_decoding.py keeps that
+# docstring says why, and tests/lifted/test_pi_agent_decoding.py keeps that
 # table and these sets equal.
 _IGNORED_TYPES = frozenset({"thinking_level_change", "compaction", "context_edit"})
 # Message roles with no conversation content, skipped by name.

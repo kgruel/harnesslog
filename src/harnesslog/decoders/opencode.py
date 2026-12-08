@@ -75,7 +75,7 @@ TOOL_ALIASES: dict[str, str] = {
 }
 
 # Part types that carry no conversation content. Each is Ignored by name; the
-# docstring of OpencodeDecoder says why, and tests/adapters/test_opencode.py keeps
+# docstring of OpencodeDecoder says why, and tests/lifted/test_opencode.py keeps
 # that table and this set equal.
 _IGNORED_PART_TYPES = frozenset({"step-start", "step-finish", "patch"})
 

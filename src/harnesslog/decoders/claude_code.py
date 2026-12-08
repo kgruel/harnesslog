@@ -287,7 +287,7 @@ def can_handle(path: Path) -> bool:
 
 
 # Record types that are not conversation turns. Each is Ignored by name; the
-# docstring of ClaudeDecoder says why, and tests/adapters/test_claude_code.py
+# docstring of ClaudeDecoder says why, and tests/lifted/test_claude_code.py
 # keeps that table and these sets equal.
 _IGNORED_TYPES = frozenset({
     "attachment",
