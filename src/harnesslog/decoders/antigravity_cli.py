@@ -498,6 +498,11 @@ def _root(transcript_path: PurePath) -> PurePath | None:
         return None
 
 
+def _wal(db: PurePath) -> PurePath:
+    """A WAL-mode database's write-ahead log, which holds commits not yet checkpointed into ``db``."""
+    return db.with_name(db.name + "-wal")
+
+
 def fact_sources(path: PurePath) -> tuple[PurePath, ...]:
     """The files :func:`facts` reads, so a follower can tell when the facts may have changed."""
     root = _root(path)
@@ -505,8 +510,7 @@ def fact_sources(path: PurePath) -> tuple[PurePath, ...]:
         return ()
     db = root / "conversations" / f"{_session_id(path)}.db"
     summaries = root / "conversation_summaries.db"
-    return (root / "history.jsonl", summaries, summaries.with_name(summaries.name + "-wal"), db,
-            db.with_name(db.name + "-wal"))
+    return (root / "history.jsonl", summaries, _wal(summaries), db, _wal(db))
 
 
 def facts(path: Path, cache: "SideCache") -> dict[str, object]:
@@ -570,7 +574,8 @@ def _resolve_workspace(transcript_path: Path, cache: "SideCache") -> str | None:
         return None
     conv_id = _session_id(transcript_path)
     history = cache.get("antigravity.history", root / "history.jsonl", _history_workspaces)
-    summaries = cache.get("antigravity.summaries", root / "conversation_summaries.db", _load_summary_workspaces)
+    db = root / "conversation_summaries.db"
+    summaries = cache.get("antigravity.summaries", db, _load_summary_workspaces, also=(_wal(db),))
     return history.get(conv_id) or summaries.get(conv_id)
 
 

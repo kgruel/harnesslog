@@ -21,5 +21,6 @@
   own ids state another session.
 - `Follower`: a live tail that resets when the file is replaced or truncated,
   or when a side input or fact changes. `SideCache`: the caller's memo for
-  shared side stores.
+  shared side stores; an entry also watches the files a store keeps beside it
+  (a SQLite database's write-ahead log), so a commit not yet checkpointed is seen.
 - `CREDENTIAL` and `CREDENTIAL_BYTES`, from rex-desk.

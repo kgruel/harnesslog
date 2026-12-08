@@ -46,15 +46,22 @@ class SideCache:
     conversation of a root. Reading them once per source is wasteful, and
     caching them for the life of the process (siftd's ``functools.cache``) goes
     stale while they grow. An entry here is reused while the file's inode, size
-    and mtime are unchanged; the caller decides how long the cache lives.
+    and mtime are unchanged, and those of every file named in ``also``; the
+    caller decides how long the cache lives.
     """
 
     def __init__(self) -> None:
-        self._entries: dict[tuple[str, Path], tuple[tuple[int, int, int] | None, Any]] = {}
+        self._entries: dict[tuple[str, Path], tuple[tuple[object, ...], Any]] = {}
 
-    def get(self, kind: str, path: Path, load: Callable[[Path], T]) -> T:
-        """``load(path)``, reused while ``path`` is unchanged. ``kind`` names the parse, so one file may be read two ways."""
-        sig = _signature(path)
+    def get(self, kind: str, path: Path, load: Callable[[Path], T], *, also: Iterable[PurePath] = ()) -> T:
+        """``load(path)``, reused while ``path`` and the files in ``also`` are unchanged.
+
+        ``kind`` names the parse, so one file may be read two ways. ``also``
+        names the files a store keeps beside its own that a reader sees: a
+        SQLite database in WAL mode holds its recent commits in ``<path>-wal``
+        until a checkpoint, and the main file does not change when they land.
+        """
+        sig = (_signature(path), *(_signature(Path(p)) for p in also))
         hit = self._entries.get((kind, path))
         if hit is not None and hit[0] == sig:
             return hit[1]

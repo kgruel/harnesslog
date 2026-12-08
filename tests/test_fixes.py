@@ -310,6 +310,78 @@ def test_a_task_log_completed_after_its_notice_resets_the_follower(tmp_path):
     assert reset and output(again)[-1] == "the full output\n"
 
 
+def _antigravity_transcript(tmp_path: Path) -> tuple[Path, Path]:
+    """An Antigravity root holding one conversation's transcript: (root, transcript)."""
+    root = tmp_path / "antigravity-cli"
+    logs = root / "brain" / "conv-1" / ".system_generated" / "logs"
+    logs.mkdir(parents=True)
+    path = logs / "transcript_full.jsonl"
+    path.write_bytes(jsonl(_antigravity_step(0, "USER_INPUT", source="USER_EXPLICIT", content="go")))
+    return root, path
+
+
+def test_a_fact_that_changes_while_live_resets_the_follower(tmp_path):
+    """The workspace is a fact read from the root's history.jsonl, which is written after the transcript."""
+    root, path = _antigravity_transcript(tmp_path)
+    follower = Follower(ANTIGRAVITY, path)
+    first, reset = follower.poll()
+    assert first and not reset and follower.bundle.facts["workspace"] is None
+    assert follower.poll() == ([], False)
+    (root / "history.jsonl").write_text(json.dumps({"workspace": "/repo", "conversationId": "conv-1"}) + "\n")
+    again, reset = follower.poll()
+    assert reset and again == first
+    assert follower.bundle.facts["workspace"] == "/repo"
+
+
+def _summaries_in_wal_mode(root: Path) -> sqlite3.Connection:
+    """conversation_summaries.db in WAL mode with checkpoints off, its (empty) table in the main file."""
+    writer = sqlite3.connect(root / "conversation_summaries.db")
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.execute("CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT)")
+    writer.commit()
+    writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return writer
+
+
+def _commit_workspace(writer: sqlite3.Connection, root: Path) -> None:
+    """Commit conv-1's workspace; the row stays in the write-ahead log and the main file does not change."""
+    db = root / "conversation_summaries.db"
+    before = (db.stat().st_size, db.stat().st_mtime_ns)
+    writer.execute("INSERT INTO conversation_summaries VALUES ('conv-1', '[\"file:///repo/from-wal\"]')")
+    writer.commit()
+    assert (db.stat().st_size, db.stat().st_mtime_ns) == before
+    assert Path(f"{db}-wal").stat().st_size > 0
+
+
+def test_the_side_cache_sees_a_commit_still_in_the_write_ahead_log(tmp_path):
+    root, path = _antigravity_transcript(tmp_path)
+    writer = _summaries_in_wal_mode(root)
+    try:
+        cache = SideCache()
+        assert open_file(ANTIGRAVITY, path, cache=cache).facts["workspace"] is None
+        _commit_workspace(writer, root)
+        assert open_file(ANTIGRAVITY, path).facts["workspace"] == "/repo/from-wal"  # a fresh read sees it
+        assert open_file(ANTIGRAVITY, path, cache=cache).facts["workspace"] == "/repo/from-wal"
+    finally:
+        writer.close()
+
+
+def test_a_commit_still_in_the_write_ahead_log_resets_the_follower(tmp_path):
+    root, path = _antigravity_transcript(tmp_path)
+    writer = _summaries_in_wal_mode(root)
+    try:
+        follower = Follower(ANTIGRAVITY, path, cache=SideCache())
+        first, _ = follower.poll()
+        assert follower.bundle.facts["workspace"] is None
+        _commit_workspace(writer, root)
+        again, reset = follower.poll()
+        assert reset and again == first
+        assert follower.bundle.facts["workspace"] == "/repo/from-wal"
+    finally:
+        writer.close()
+
+
 # --- Review 4.8: shared side stores are cached by the caller, and re-read when they change ---
 
 
