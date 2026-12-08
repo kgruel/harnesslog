@@ -225,7 +225,7 @@ def test_imports_are_stdlib_and_the_library_itself():
     """No dependency: not siftd, painted, loops or any other library. The set is exact, so it only grows on purpose."""
     assert _imports() == {
         "__future__", "collections", "contextlib", "dataclasses", "datetime", "enum", "harnesslog", "hashlib",
-        "io", "json", "logging", "os", "pathlib", "re", "sqlite3", "sys", "typing", "urllib",
+        "io", "json", "logging", "os", "pathlib", "re", "sqlite3", "sys", "typing", "urllib", "zoneinfo",
     }
 
 

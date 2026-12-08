@@ -92,9 +92,15 @@ under [Formats](#formats). A consumer may keep three values:
   `assemble(bundle)`. Its preimage is compact, sorted-key JSON of
   `{"label": "decode-cache-key", "v": 1, "ir", "harness", "harness_version",
   "inputs", "path", "identity_path", "key", "tz"}`, where `inputs` is the
-  ledger's `(role, sha256, size)` list (`primary` for the decoded lines, each
-  declared side role, each `fact:<name>`), `key` is the path's session key and
-  `tz` the zone's name. A change to the preimage's rule changes `v`.
+  ledger's `(role, sha256, size)` list (`primary` for the decoded lines, not
+  the held tail; `side:<role>` for each side role the harness declares or the
+  bundle holds, with a null hash when absent; `fact:<name>` for each fact),
+  `key` is the path's session key, and `tz` is `["iana", key]` for a
+  `zoneinfo.ZoneInfo` or `["offset", microseconds]` for a `datetime.timezone`
+  (its name is only a label). Any other zone is refused, and so is a
+  local-time bundle with no zone. OpenCode and VS Code raise `NotCacheable`. A
+  change to the preimage's rule changes `v`. The key names a zone by its IANA
+  key, not by the tzdata version that resolved it.
 
 A bump of `Harness.version` or `IR_VERSION` invalidates every cached decode of
 that harness, and the cost of re-decoding is bytes, not sessions: single Claude

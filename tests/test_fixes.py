@@ -8,7 +8,7 @@ from __future__ import annotations
 import ast
 import json
 import sqlite3
-from datetime import UTC, timedelta, tzinfo
+from datetime import UTC, timedelta, timezone, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -25,6 +25,7 @@ from harnesslog import (
     SideCache,
     assemble,
     cache_key,
+    inputs,
     open_file,
     records,
 )
@@ -141,6 +142,82 @@ def test_a_timezone_without_a_name_is_refused():
     bundle = Bundle.of(AIDER, "p/.aider.chat.history.md", AIDER_LOG, tz=Anonymous(), identity_path="/p/x")
     with pytest.raises(ValueError, match="cannot name timezone"):
         cache_key(bundle)
+
+
+@pytest.mark.parametrize("one,two", [
+    (timezone(timedelta(hours=5), "CUSTOM"), timezone(timedelta(hours=-5), "CUSTOM")),
+    (UTC, timezone(timedelta(hours=3), "UTC")),
+])
+def test_fixed_offsets_that_share_a_name_have_two_cache_keys(one, two):
+    """A datetime.timezone's name is a label; its offset is what converts Aider's local times."""
+    a = Bundle.of(AIDER, "p/.aider.chat.history.md", AIDER_LOG, tz=one, identity_path="/p/x")
+    b = Bundle.of(AIDER, "p/.aider.chat.history.md", AIDER_LOG, tz=two, identity_path="/p/x")
+    assert one.tzname(None) == two.tzname(None)
+    assert assemble(a).conversations[0].started_at != assemble(b).conversations[0].started_at
+    assert cache_key(a) != cache_key(b)
+
+
+def test_a_zone_that_only_names_itself_is_refused():
+    """A tzinfo other than ZoneInfo or datetime.timezone: its name does not say what it converts to."""
+    class Named(tzinfo):
+        def utcoffset(self, dt):
+            return timedelta(hours=2)
+
+        def tzname(self, dt):
+            return "UTC"
+
+    bundle = Bundle.of(AIDER, "p/.aider.chat.history.md", AIDER_LOG, tz=Named(), identity_path="/p/x")
+    with pytest.raises(ValueError, match="cannot name timezone"):
+        cache_key(bundle)
+
+
+def test_a_local_time_bundle_without_a_zone_has_no_cache_key():
+    """assemble() refuses it, so no key may claim to name its output."""
+    with pytest.raises(ValueError, match="timezone"):
+        cache_key(Bundle.of(AIDER, "p/.aider.chat.history.md", AIDER_LOG))
+
+
+def test_a_side_role_and_a_fact_never_share_an_input_name():
+    side = Bundle.of(CLAUDE, "p/s1.jsonl", b"", side={"fact:model": b'"gpt-4"'})
+    fact = Bundle.of(CLAUDE, "p/s1.jsonl", b"", facts={"model": "gpt-4"})
+    assert inputs(side) != inputs(fact)
+    assert cache_key(side) != cache_key(fact)
+
+
+def test_a_file_and_a_bundle_of_its_bytes_share_a_cache_key(tmp_path):
+    """An absent side role is absent whether the edge looked for it or the caller left it out."""
+    path = tmp_path / "p" / "s1.jsonl"
+    path.parent.mkdir()
+    path.write_bytes(jsonl(user("hi")))
+    read = open_file(CLAUDE, path)
+    assert read.side == {"meta": None}
+    assert inputs(read) == inputs(Bundle.of(CLAUDE, path, path.read_bytes()))
+    assert cache_key(read) == cache_key(Bundle.of(CLAUDE, path, path.read_bytes()))
+
+
+def test_the_held_tail_enters_neither_the_inputs_nor_the_cache_key():
+    """The unterminated last line is not decoded, so it is not an input; once its newline lands, it is."""
+    data = jsonl(user("hi"))
+    whole = Bundle.of(CLAUDE, "p/s1.jsonl", data)
+    held = Bundle.of(CLAUDE, "p/s1.jsonl", data + b'{"type": "user", "mess')
+    assert held.held and inputs(held) == inputs(whole) and cache_key(held) == cache_key(whole)
+    completed = Bundle.of(CLAUDE, "p/s1.jsonl", data + jsonl(user("more")))
+    assert cache_key(completed) != cache_key(whole)
+
+
+def test_the_versions_and_the_facts_enter_the_cache_key(monkeypatch):
+    import dataclasses
+
+    import harnesslog.assembly
+
+    bundle = Bundle.of(ANTIGRAVITY, "r/brain/c1/.system_generated/logs/transcript_full.jsonl",
+                       jsonl(_antigravity_step(0, "USER_INPUT", source="USER_EXPLICIT", content="go")),
+                       facts={"model": "m-1", "workspace": "/repo"})
+    base = cache_key(bundle)
+    assert cache_key(dataclasses.replace(bundle, harness=dataclasses.replace(ANTIGRAVITY, version=2))) != base
+    assert cache_key(dataclasses.replace(bundle, facts={"model": "m-2", "workspace": "/repo"})) != base
+    monkeypatch.setattr(harnesslog.assembly, "IR_VERSION", harnesslog.assembly.IR_VERSION + 1)
+    assert cache_key(bundle) != base
 
 
 def test_a_side_input_enters_the_cache_key(tmp_path):
@@ -415,7 +492,7 @@ def test_raw_roles_and_facts_are_both_named_in_the_ledger(tmp_path):
     bundle = open_file(ANTIGRAVITY, path)
     assert bundle.facts == {"model": None, "workspace": "/repo"}
     roles = [role for role, _sha, _size in assemble(bundle).ledger.inputs]
-    assert roles == ["primary", "tasks", "fact:model", "fact:workspace"]
+    assert roles == ["primary", "side:tasks", "fact:model", "fact:workspace"]
 
 
 # --- Review 4.12: one Line type: 1-based, newline included, offsets in bytes ---------------

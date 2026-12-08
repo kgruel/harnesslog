@@ -91,7 +91,10 @@ import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta, timezone, tzinfo
+from pathlib import PurePath
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from harnesslog._lift import DecodeError, to_utc
 from harnesslog.harness import Bundle, Decoder, SessionKey
@@ -152,7 +155,8 @@ class Ledger:
     unit that spans lines: Aider's markdown) and ``held`` (the unterminated
     tail, not decoded). The first four sum to the lines read. ``inputs`` names
     every input the decode read, as ``(role, sha256, size)``: ``primary`` for the
-    source's lines, then each declared side role and each extracted fact.
+    source's lines, then ``side:<role>`` for each side role and ``fact:<name>``
+    for each extracted fact.
     """
 
     units: int = 0
@@ -941,12 +945,15 @@ def inputs(bundle: Bundle) -> tuple[tuple[str, str | None, int], ...]:
     """``(role, sha256, size)`` for every input a decode of ``bundle`` reads.
 
     ``primary`` is the source's decoded lines (the held tail is not read). Each
-    declared side role follows, by name: a file's sha256 (None when absent), or
-    for a directory the sha256 of its sorted ``(name, sha256, size)`` listing.
-    Each extracted fact is ``fact:<name>``, the sha256 of its canonical JSON.
-    A harness whose reader opens its own source has no inputs to name.
+    side role follows as ``side:<role>``: every role the harness declares for
+    the path, and any other the bundle holds. A file's sha256 (None when absent
+    or not given), or for a directory the sha256 of its sorted
+    ``(name, sha256, size)`` listing. Each extracted fact is ``fact:<name>``, the
+    sha256 of its canonical JSON. The three prefixes keep the names apart. A
+    harness whose reader opens its own source has no inputs to name.
     """
-    if not bundle.harness.lines:
+    h = bundle.harness
+    if not h.lines:
         return ()
     primary = hashlib.sha256()
     size = 0
@@ -954,8 +961,8 @@ def inputs(bundle: Bundle) -> tuple[tuple[str, str | None, int], ...]:
         primary.update(line.data)
         size += len(line.data)
     out: list[tuple[str, str | None, int]] = [("primary", primary.hexdigest(), size)]
-    for role in sorted(bundle.side):
-        out.append((role, *_digest_side(bundle.side[role])))
+    for role in sorted(set(h.side_inputs(PurePath(bundle.path))) | set(bundle.side)):
+        out.append((f"side:{role}", *_digest_side(bundle.side.get(role))))
     for name in sorted(bundle.facts):
         data = _canonical(bundle.facts[name])
         out.append((f"fact:{name}", hashlib.sha256(data).hexdigest(), len(data)))
@@ -985,12 +992,16 @@ def cache_key(bundle: Bundle) -> str:
     The preimage names everything a decode reads: the inputs (see
     :func:`inputs`), the path it parses (with the session key the path
     carries, and the identity path a format digests into its ids), the
-    timezone's name, the harness and its version, and :data:`IR_VERSION`. It
-    carries its own label and version, so a change of rule is a change of key.
+    timezone (see :func:`zone`), the harness and its version, and
+    :data:`IR_VERSION`. It carries its own label and version, so a change of
+    rule is a change of key. A bundle that cannot be decoded has no key: a
+    local-time harness's bundle must name its zone.
     """
     h = bundle.harness
     if not h.lines:
         raise NotCacheable(f"{h.name} reads its own source; its decode is not a function of the bundle")
+    if h.local_time and bundle.tz is None:
+        raise ValueError(f"{h.name} writes local wall time: the bundle must name its timezone (tz=...)")
     key = bundle.key
     preimage = {
         "label": "decode-cache-key",
@@ -1002,19 +1013,24 @@ def cache_key(bundle: Bundle) -> str:
         "path": str(bundle.path),
         "identity_path": bundle.identity_path,
         "key": None if key is None else [key.harness, key.sid, key.parent],
-        "tz": tz_name(bundle.tz),
+        "tz": zone(bundle.tz),
     }
     return hashlib.sha256(_canonical(preimage)).hexdigest()
 
 
-def tz_name(tz: Any) -> str | None:
-    """A stable name for a timezone: an IANA key, or a fixed offset's name. None for no zone."""
+def zone(tz: tzinfo | None) -> list[str | int] | None:
+    """What a timezone means to a decode, as a value: equal values convert local times alike.
+
+    ``["iana", key]`` for a ``zoneinfo.ZoneInfo`` loaded by key, and
+    ``["offset", microseconds]`` for a ``datetime.timezone``, whose name is only
+    a label (two offsets may share one). None for no zone. Any other zone is
+    refused: its name does not say what it does.
+    """
     if tz is None:
         return None
-    key = getattr(tz, "key", None)  # zoneinfo.ZoneInfo
-    if isinstance(key, str) and key:
-        return key
-    name = tz.tzname(None)  # datetime.timezone: "UTC", "UTC+05:30"
-    if isinstance(name, str) and name:
-        return name
+    if isinstance(tz, ZoneInfo) and tz.key:
+        return ["iana", tz.key]
+    if isinstance(tz, timezone):
+        offset = tz.utcoffset(None)
+        return ["offset", offset // timedelta(microseconds=1)]
     raise ValueError(f"cannot name timezone {tz!r}; use zoneinfo.ZoneInfo or datetime.timezone")

@@ -15,7 +15,9 @@
 - `Ledger.lines` accounts for every line; an unterminated final line is held,
   not malformed. `Ledger.inputs` names every input a decode read.
 - `cache_key(bundle)` covers the inputs, the path and its session key, the
-  identity path, the zone's name, the harness version and `IR_VERSION`.
+  identity path, the zone (an IANA key, or a fixed offset: never a bare name),
+  the harness version and `IR_VERSION`. Side roles and facts have separate
+  input names (`side:<role>`, `fact:<name>`).
 - Session keys come from the path (`SessionKey`, with `parent` for a Claude
   Code sub-agent). `Assembly.key_disagreements` names the conversations whose
   own ids state another session.
