@@ -13,7 +13,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import BY_NAME, GOLDEN_DIR, ROOT
+from conftest import BY_NAME, GOLDEN_DIR, ROOT, golden_bundle, golden_cases
 
 from harnesslog import (
     At,
@@ -82,6 +82,32 @@ def test_a_record_carries_the_sources_own_id_for_its_unit():
     bundle = Bundle.of(CLAUDE, "p/s1.jsonl", jsonl(user("hi")))
     (at, rec, _line) = next((a, r, ln) for a, r, ln in records(bundle) if isinstance(r, PromptRec))
     assert at.native == "u-hi"
+
+
+#: Where each line format states a unit's own id, read here from the raw line.
+STATED_ID = {
+    "claude_code": lambda unit: unit.get("uuid"),
+    "codex_cli": lambda unit: unit["payload"].get("id") if unit.get("type") == "response_item" else None,
+    "pi_agent": lambda unit: unit.get("id"),
+    "antigravity_cli": lambda unit: str(unit["step_index"]) if "step_index" in unit else None,
+    "copilot_cli": lambda unit: unit.get("id"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(STATED_ID))
+def test_every_unit_record_carries_the_id_its_line_states(name, tmp_path, at_root):
+    """Over every golden of the format: the address's native id is the one the raw line states."""
+    stated = 0
+    for harness, case in golden_cases():
+        if harness != name:
+            continue
+        for at, _rec, line in records(golden_bundle(name, case, tmp_path)):
+            if at.part != "unit" or line is None:
+                continue
+            unit = json.loads(line.data)
+            assert at.native == STATED_ID[name](unit), (case, at)
+            stated += at.native is not None
+    assert stated > 0
 
 
 # --- Note 05: the cache key includes the path-derived session key and the timezone name ---
@@ -476,6 +502,16 @@ def test_the_side_cache_is_the_callers_and_sees_changes(tmp_path):
     store.write_text("a\nbb\n")
     assert cache.get("t", store, load) == "a\nbb\n" and len(reads) == 2
     assert SideCache().get("t", store, load) and len(reads) == 3  # another cache, another read
+
+
+def test_one_store_read_two_ways_is_cached_twice(tmp_path):
+    """The kind names the parse: a second parse of the same file is not handed the first's value."""
+    store = tmp_path / "history.jsonl"
+    store.write_text("a\nbb\n")
+    cache = SideCache()
+    assert cache.get("lines", store, lambda p: p.read_text().splitlines()) == ["a", "bb"]
+    assert cache.get("size", store, lambda p: p.stat().st_size) == 5
+    assert cache.get("lines", store, lambda p: []) == ["a", "bb"]  # still cached under its own kind
 
 
 # --- Review 4.9: raw side roles are declared by path; facts by an extractor ---------------
