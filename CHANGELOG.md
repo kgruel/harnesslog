@@ -27,3 +27,5 @@
   shared side stores; an entry also watches the files a store keeps beside it
   (a SQLite database's write-ahead log), so a commit not yet checkpointed is seen.
 - `CREDENTIAL` and `CREDENTIAL_BYTES`, from rex-desk.
+- `DecodeError` and `AdapterParseError` are public. VS Code's `read_lenient`
+  yields `(line, unit)` pairs, as `read` does.

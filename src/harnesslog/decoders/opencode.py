@@ -9,7 +9,10 @@ This reader still opens its own source: it reads OpenCode's SQLite database
 inside one read transaction, which is what makes rows that are still in the
 write-ahead log (``opencode.db-wal``, not yet checkpointed) visible. A bundle
 for this harness carries only the path (``Harness.lines`` is False), so its
-decode is not a function of the bundle and has no cache key.
+decode is not a function of the bundle and has no cache key. :func:`change_paths`
+names the files whose change means the database may have changed (siftd's
+change detection); it is not ``Harness.fact_sources``, which names the files
+facts are read from, and OpenCode extracts none.
 
 One database holds many sessions, so this is a container source: each session
 row is one conversation.
@@ -743,7 +746,6 @@ HARNESS = Harness(
     key=key,
     discover=discover,
     claims=can_handle,
-    fact_sources=change_paths,
     tool_aliases=TOOL_ALIASES,
     lines=False,
     container=True,

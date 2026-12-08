@@ -1,7 +1,8 @@
 """VS Code chat.
 
 Lifted verbatim from siftd ``adapters/vscode.py`` (siftd commit 692be278);
-imports, the source type and the harness declaration changed, nothing else.
+imports, the source type and the harness declaration changed, and
+:func:`read_lenient` yields ``(None, unit)`` pairs as :func:`read` does, nothing else.
 This reader still opens its own source (``Harness.lines`` is False), because
 a JSONL session is a replay of patches, not one unit per line, and the decoder
 still reads the workspace's ``workspace.json``. Its decode is not a function of
@@ -178,13 +179,16 @@ def read_strict(bundle: Bundle) -> Iterator[object]:
     return _read(bundle, strict=True)
 
 
-def read_lenient(bundle: Bundle) -> Iterator[object]:
-    """Yield the units of a session file that may still be being written, for peek.
+def read_lenient(bundle: Bundle) -> Iterator[tuple[Line | None, object]]:
+    """Each unit of a session file that may still be being written (siftd's peek), as :func:`read` pairs them.
 
     A line or file that does not parse is yielded as ``Malformed`` instead of
-    failing the read, so a live session can still be shown.
+    failing the read, so a live session can still be shown. A replayed session
+    has no per-unit line, so each pair is ``(None, unit)``, ready for
+    :func:`harnesslog.decode`.
     """
-    return _read(bundle, strict=False)
+    for unit in _read(bundle, strict=False):
+        yield None, unit
 
 
 def _read(bundle: Bundle, *, strict: bool) -> Iterator[object]:

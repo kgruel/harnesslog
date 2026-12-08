@@ -130,7 +130,7 @@ class SiftdModule:
         return self._module.read_strict(bundle(self._module, source))
 
     def read_lenient(self, source: Source):
-        return self._module.read_lenient(bundle(self._module, source))
+        return [unit for _line, unit in self._module.read_lenient(bundle(self._module, source))]
 
 
 def default_location_source(adapter_module, filename="test.jsonl"):

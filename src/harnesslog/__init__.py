@@ -6,6 +6,7 @@ and a ledger that accounts for every line (:func:`assemble`). The edge
 working name.
 """
 
+from harnesslog._lift import AdapterParseError, DecodeError
 from harnesslog.assembly import (
     IR_VERSION,
     Assembler,
@@ -31,11 +32,13 @@ __all__ = [
     "CREDENTIAL",
     "CREDENTIAL_BYTES",
     "IR_VERSION",
+    "AdapterParseError",
     "Assembler",
     "Assembly",
     "AssemblyError",
     "At",
     "Bundle",
+    "DecodeError",
     "Decoder",
     "Follower",
     "Harness",

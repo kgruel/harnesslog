@@ -129,7 +129,15 @@ SessionKey(harness, sid, parent)  Line(n, offset, data)  At(part, unit, line, of
 open_file(harness, path, *, tz, cache, identity_path)    read_side(harness, path)    read_facts(harness, path, cache)
 discover(harness, roots)          SideCache               Follower(harness, path, *, since, tz, cache).poll()
 CREDENTIAL, CREDENTIAL_BYTES      Ledger, Assembler       harnesslog.records, harnesslog.tree
+DecodeError, the base of AdapterParseError (a source that cannot be read), AssemblyError, NotCacheable
 ```
+
+`HARNESS.read` yields `(line, unit)` pairs for `decode`. VS Code also has
+`decoders.vscode.read_lenient`, the same pairs for a session still being
+written (a torn patch is `Malformed`, not an error). OpenCode's
+`decoders.opencode.change_paths` names the files whose change means its
+database may have changed; `Harness.fact_sources` names only the files a
+harness's facts are read from.
 
 ## Not in v0.1
 
