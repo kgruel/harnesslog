@@ -1,0 +1,550 @@
+// Formal protocol specification of harnesslog.edge.Follower.poll()
+// racing with an external log writer on a POSIX filesystem.
+//
+// Models both:
+//   - OPEN_THEN_FSTAT = false: the original stat(path) -> open(path) sequence,
+//     where an atomic inode swap between stat() and open() splices the new
+//     file's tail onto the old file's emitted stream (violates consistent_prefix).
+//   - OPEN_THEN_FSTAT = true: open(path) -> fstat(fd), pinning the inode across
+//     the identity/truncation check and the read.
+
+const MAX_LINES: Int;
+const MAX_INODES: Int;
+const MAX_SIDE: Int;
+const INITIAL_SINCE: Int;
+
+// Implementation toggles (all true in the fixed implementation).
+const OPEN_THEN_FSTAT: Bool;
+const CHECK_IDENTITY: Bool;
+const CHECK_TRUNCATE: Bool;
+const CHECK_SIDE: Bool;
+const HOLD_PARTIAL: Bool;
+const RESET_SINCE_ON_REPLACE: Bool;
+const SIGNAL_RESET: Bool;
+
+type Inode = 0..MAX_INODES;
+
+struct FileState {
+    gen: Int,
+    lines: Int,
+    partial: Bool,
+    truncated: Bool,
+}
+
+struct Emitted {
+    gen: Int,
+    line: Int,
+    addr: Int,
+    side: Int,
+    torn: Bool,
+}
+
+type PollPc =
+    | Idle
+    | Statted { stat_ino: Inode, reset: Bool }
+    | Opened { fd: Inode, reset: Bool }
+
+struct State {
+    // Filesystem state
+    inodes: Map<Inode, FileState>,
+    dir_entry: Option<Inode>,
+    next_ino: Int,
+    next_gen: Int,
+    side: Int,
+    writer_done: Bool,
+
+    // Follower private state (mirrors edge.Follower)
+    pc: PollPc,
+    identity: Option<Inode>,
+    offset: Int,
+    next_line: Int,
+    since: Int,
+    side_sig: Int,
+    bundle_side: Int,
+
+    // Ground-truth observer / caller state
+    first_seen_gen: Option<Int>,
+    emitted: Seq<Emitted>,
+}
+
+fn file_size(f: FileState) -> Int {
+    f.lines * 2 + (if f.partial { 1 } else { 0 })
+}
+
+// Build newly decoded records from `start_line..=end_line` (1-based) in `f`.
+fn decode_range(
+    gen: Int,
+    src_line: Int,
+    addr_line: Int,
+    end_line: Int,
+    since: Int,
+    side: Int,
+) -> Seq<Emitted> {
+    if src_line > end_line {
+        []
+    } else {
+        let rest = decode_range(gen, src_line + 1, addr_line + 1, end_line, since, side);
+        if addr_line >= since {
+            [Emitted { gen, line: src_line, addr: addr_line, side, torn: false }] ++ rest
+        } else {
+            rest
+        }
+    }
+}
+
+fn all_consistent(s: Seq<Emitted>, i: Int, g: Int, side: Int, first_line: Int) -> Bool {
+    if i >= s.len() {
+        true
+    } else {
+        let e = s[i];
+        !e.torn
+            && e.gen == g
+            && e.side == side
+            && e.line == first_line + i
+            && e.addr == e.line
+            && all_consistent(s, i + 1, g, side, first_line)
+    }
+}
+
+impl State {
+    action init() -> State {
+        let f0 = FileState { gen: 0, lines: 0, partial: false, truncated: false };
+        let empty: Seq<Emitted> = [];
+        State {
+            inodes: { 0 -> f0 },
+            dir_entry: Some(0),
+            next_ino: 1,
+            next_gen: 1,
+            side: 0,
+            writer_done: false,
+            pc: Idle,
+            identity: None,
+            offset: 0,
+            next_line: 1,
+            since: INITIAL_SINCE,
+            side_sig: 0,
+            bundle_side: 0,
+            first_seen_gen: None,
+            emitted: empty,
+        }
+    }
+
+    // --- External writer actions ---
+
+    // Append one complete '\n'-terminated line to the current path.
+    action writer_append_line(self) -> State {
+        require !self.writer_done;
+        require let Some(ino) = self.dir_entry;
+        let f = self.inodes[ino];
+        require !f.partial && !f.truncated && f.lines < MAX_LINES;
+        let f2 = FileState { ..f, lines: f.lines + 1 };
+        Self { ..self, inodes: self.inodes.update(ino, f2) }
+    }
+
+    // Append an unterminated partial line (bytes without trailing '\n').
+    action writer_append_partial(self) -> State {
+        require !self.writer_done;
+        require let Some(ino) = self.dir_entry;
+        let f = self.inodes[ino];
+        require !f.partial && !f.truncated && f.lines < MAX_LINES;
+        let f2 = FileState { ..f, partial: true };
+        Self { ..self, inodes: self.inodes.update(ino, f2) }
+    }
+
+    // Complete an existing partial line by writing its trailing '\n'.
+    action writer_complete_partial(self) -> State {
+        require !self.writer_done;
+        require let Some(ino) = self.dir_entry;
+        let f = self.inodes[ino];
+        require f.partial && !f.truncated && f.lines < MAX_LINES;
+        let f2 = FileState { ..f, lines: f.lines + 1, partial: false };
+        Self { ..self, inodes: self.inodes.update(ino, f2) }
+    }
+
+    // Truncate the current file in place to 0 bytes (same inode, fresh generation).
+    action writer_truncate(self) -> State {
+        require !self.writer_done;
+        require let Some(ino) = self.dir_entry;
+        let f = self.inodes[ino];
+        require !f.truncated && (f.lines > 0 || f.partial);
+        let f2 = FileState { gen: self.next_gen, lines: 0, partial: false, truncated: true };
+        Self {
+            ..self,
+            inodes: self.inodes.update(ino, f2),
+            next_gen: self.next_gen + 1,
+        }
+    }
+
+    // Atomically replace path with a new inode (rename), possibly same or larger size.
+    action writer_atomic_replace(self) -> State {
+        require !self.writer_done;
+        require self.next_ino < MAX_INODES;
+        let new_lines = one_of(0..=MAX_LINES);
+        let new_partial = one_of({false, true});
+        require !(new_partial && new_lines == MAX_LINES);
+        let ino = self.next_ino;
+        let f_new = FileState {
+            gen: self.next_gen,
+            lines: new_lines,
+            partial: new_partial,
+            truncated: false,
+        };
+        Self {
+            ..self,
+            inodes: self.inodes.update(ino, f_new),
+            dir_entry: Some(ino),
+            next_ino: self.next_ino + 1,
+            next_gen: self.next_gen + 1,
+        }
+    }
+
+    // Transiently unlink path (it may later be recreated via atomic_replace).
+    action writer_unlink(self) -> State {
+        require !self.writer_done;
+        require self.dir_entry != None;
+        require self.next_ino < MAX_INODES;
+        Self { ..self, dir_entry: None }
+    }
+
+    // Update a side input (meta.json / task log) or fact source.
+    action writer_update_side(self) -> State {
+        require !self.writer_done;
+        require self.side < MAX_SIDE;
+        Self { ..self, side: self.side + 1 }
+    }
+
+    // Writer stops mutating (with a live path present) so convergence can be checked.
+    action writer_stop(self) -> State {
+        require !self.writer_done;
+        require self.dir_entry != None;
+        Self { ..self, writer_done: true }
+    }
+
+    // --- Follower.poll() steps ---
+
+    // Legacy (buggy) step 1: os.stat(path), check replaced/side, maybe _start().
+    action poll_stat(self) -> State {
+        require !OPEN_THEN_FSTAT;
+        require self.pc == Idle;
+        match self.dir_entry {
+            None => self,
+            Some(ino) => {
+                let f = self.inodes[ino];
+                let sz = file_size(f);
+                let id_changed = CHECK_IDENTITY && match self.identity {
+                    None => false,
+                    Some(prev) => prev != ino,
+                };
+                let truncated = CHECK_TRUNCATE && sz < self.offset;
+                let replaced = id_changed || truncated;
+                let side_changed = CHECK_SIDE && self.side != self.side_sig;
+                let first_gen = match self.first_seen_gen {
+                    None => Some(f.gen),
+                    Some(g) => Some(g),
+                };
+                if replaced || side_changed {
+                    let reset = SIGNAL_RESET && self.offset > 0;
+                    let new_since = if replaced && RESET_SINCE_ON_REPLACE { 1 } else { self.since };
+                    Self {
+                        ..self,
+                        pc: Statted { stat_ino: ino, reset },
+                        identity: None,
+                        offset: 0,
+                        next_line: 1,
+                        since: new_since,
+                        side_sig: self.side,
+                        bundle_side: self.side,
+                        first_seen_gen: first_gen,
+                    }
+                } else {
+                    Self {
+                        ..self,
+                        pc: Statted { stat_ino: ino, reset: false },
+                        first_seen_gen: first_gen,
+                    }
+                }
+            }
+        }
+    }
+
+    // Legacy (buggy) step 2: open(path), seek(offset), read(), set _identity = stat_ino.
+    action poll_open_read(self) -> State {
+        require !OPEN_THEN_FSTAT;
+        require let Statted { stat_ino, reset } = self.pc;
+        let base: Seq<Emitted> = if reset { [] } else { self.emitted };
+        match self.dir_entry {
+            None => Self { ..self, pc: Idle, emitted: base },
+            Some(actual_ino) => {
+                let f = self.inodes[actual_ino];
+                let sz = file_size(f);
+                let odd_offset = self.offset % 2 != 0;
+                let start_line = self.offset / 2 + 1;
+                let complete_new = if !odd_offset && f.lines >= start_line {
+                    decode_range(f.gen, start_line, self.next_line, f.lines, self.since, self.bundle_side)
+                } else {
+                    []
+                };
+                let complete_count = if !odd_offset && f.lines >= start_line {
+                    f.lines - start_line + 1
+                } else {
+                    0
+                };
+                let emit_partial = !HOLD_PARTIAL && sz > self.offset && (odd_offset || f.partial);
+                let torn_rec: Seq<Emitted> = if emit_partial {
+                    [Emitted {
+                        gen: f.gen,
+                        line: f.lines + 1,
+                        addr: self.next_line + complete_count,
+                        side: self.bundle_side,
+                        torn: true,
+                    }]
+                } else {
+                    []
+                };
+                let new_offset = if emit_partial {
+                    sz
+                } else {
+                    self.offset + complete_count * 2
+                };
+                let new_next_line = self.next_line + complete_count + (if emit_partial { 1 } else { 0 });
+                Self {
+                    ..self,
+                    pc: Idle,
+                    identity: Some(stat_ino), // Buggy: stores stale stat_ino, not fstat(fd)!
+                    offset: new_offset,
+                    next_line: new_next_line,
+                    emitted: base ++ complete_new ++ torn_rec,
+                }
+            }
+        }
+    }
+
+    // Fixed step 1: open(path) -> fd, os.fstat(fd), check replaced/side, maybe _start().
+    action poll_open_fstat(self) -> State {
+        require OPEN_THEN_FSTAT;
+        require self.pc == Idle;
+        match self.dir_entry {
+            None => self,
+            Some(fd) => {
+                let f = self.inodes[fd];
+                let sz = file_size(f);
+                let id_changed = CHECK_IDENTITY && match self.identity {
+                    None => false,
+                    Some(prev) => prev != fd,
+                };
+                let truncated = CHECK_TRUNCATE && sz < self.offset;
+                let replaced = id_changed || truncated;
+                let side_changed = CHECK_SIDE && self.side != self.side_sig;
+                let first_gen = match self.first_seen_gen {
+                    None => Some(f.gen),
+                    Some(g) => Some(g),
+                };
+                if replaced || side_changed {
+                    let reset = SIGNAL_RESET && self.offset > 0;
+                    let new_since = if replaced && RESET_SINCE_ON_REPLACE { 1 } else { self.since };
+                    Self {
+                        ..self,
+                        pc: Opened { fd, reset },
+                        identity: None,
+                        offset: 0,
+                        next_line: 1,
+                        since: new_since,
+                        side_sig: self.side,
+                        bundle_side: self.side,
+                        first_seen_gen: first_gen,
+                    }
+                } else {
+                    Self {
+                        ..self,
+                        pc: Opened { fd, reset: false },
+                        first_seen_gen: first_gen,
+                    }
+                }
+            }
+        }
+    }
+
+    // Fixed step 2: seek(offset) and read() from the ALREADY-OPEN fd, set _identity = fd.
+    action poll_read_fd(self) -> State {
+        require OPEN_THEN_FSTAT;
+        require let Opened { fd, reset } = self.pc;
+        let base: Seq<Emitted> = if reset { [] } else { self.emitted };
+        let f = self.inodes[fd];
+        let sz = file_size(f);
+        let odd_offset = self.offset % 2 != 0;
+        let start_line = self.offset / 2 + 1;
+        let complete_new = if !odd_offset && f.lines >= start_line {
+            decode_range(f.gen, start_line, self.next_line, f.lines, self.since, self.bundle_side)
+        } else {
+            []
+        };
+        let complete_count = if !odd_offset && f.lines >= start_line {
+            f.lines - start_line + 1
+        } else {
+            0
+        };
+        let emit_partial = !HOLD_PARTIAL && sz > self.offset && (odd_offset || f.partial);
+        let torn_rec: Seq<Emitted> = if emit_partial {
+            [Emitted {
+                gen: f.gen,
+                line: f.lines + 1,
+                addr: self.next_line + complete_count,
+                side: self.bundle_side,
+                torn: true,
+            }]
+        } else {
+            []
+        };
+        let new_offset = if emit_partial {
+            sz
+        } else {
+            self.offset + complete_count * 2
+        };
+        let new_next_line = self.next_line + complete_count + (if emit_partial { 1 } else { 0 });
+        Self {
+            ..self,
+            pc: Idle,
+            identity: Some(fd),
+            offset: new_offset,
+            next_line: new_next_line,
+            emitted: base ++ complete_new ++ torn_rec,
+        }
+    }
+
+    action poll_step(self) -> State {
+        any {
+            self.poll_stat(),
+            self.poll_open_read(),
+            self.poll_open_fstat(),
+            self.poll_read_fd(),
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.writer_append_line(),
+            self.writer_append_partial(),
+            self.writer_complete_partial(),
+            self.writer_truncate(),
+            self.writer_atomic_replace(),
+            self.writer_unlink(),
+            self.writer_update_side(),
+            self.writer_stop(),
+            self.poll_step(),
+        }
+    }
+
+    // --- Safety invariant ---
+
+    // Every non-retracted sequence held by the caller is an exact, untorn,
+    // contiguous prefix of ONE consistent (file_gen, side_ver) pair, starting
+    // at line 1 whenever the file is not the first generation the follower saw.
+    fn consistent_prefix(self) -> Bool {
+        if self.emitted.len() == 0 {
+            true
+        } else {
+            let first = self.emitted[0];
+            let valid_start = match self.first_seen_gen {
+                None => false,
+                Some(g0) => if first.gen == g0 { first.line == INITIAL_SINCE } else { first.line == 1 },
+            };
+            valid_start && all_consistent(self.emitted, 0, first.gen, first.side, first.line)
+        }
+    }
+
+    // --- Liveness / convergence ---
+
+    // Follower has caught up to the live path and current side version.
+    fn caught_up(self) -> Bool {
+        self.pc == Idle && match self.dir_entry {
+            None => false,
+            Some(ino) => {
+                let f = self.inodes[ino];
+                let expected_start = match self.first_seen_gen {
+                    None => INITIAL_SINCE,
+                    Some(g0) => if f.gen == g0 { INITIAL_SINCE } else { 1 },
+                };
+                let expected_len = if f.lines >= expected_start { f.lines - expected_start + 1 } else { 0 };
+                self.emitted.len() == expected_len
+                    && (expected_len == 0
+                        || (self.emitted[0].line == expected_start
+                            && all_consistent(self.emitted, 0, f.gen, self.side, expected_start)))
+            }
+        }
+    }
+
+    fn eventually_converges() -> Temporal {
+        leads_to(|s: State| s.writer_done, |s: State| s.caught_up())
+    }
+}
+
+// --- Models ---
+
+model fixed {
+    const MAX_LINES = 2;
+    const MAX_INODES = 2;
+    const MAX_SIDE = 1;
+    const INITIAL_SINCE = 1;
+    const OPEN_THEN_FSTAT = true;
+    const CHECK_IDENTITY = true;
+    const CHECK_TRUNCATE = true;
+    const CHECK_SIDE = true;
+    const HOLD_PARTIAL = true;
+    const RESET_SINCE_ON_REPLACE = true;
+    const SIGNAL_RESET = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::consistent_prefix];
+    properties = [State::eventually_converges];
+    fairness = [weakly_fair(|s: State| s.poll_step())];
+    deadlock = false;
+    expect = ok;
+}
+
+model fixed_with_since {
+    ..fixed;
+    const INITIAL_SINCE = 2;
+    expect = ok;
+}
+
+model bug_stat_open_toctou {
+    ..fixed;
+    const OPEN_THEN_FSTAT = false;
+    expect = invariant(State::consistent_prefix);
+}
+
+model bug_no_identity_check {
+    ..fixed;
+    const CHECK_IDENTITY = false;
+    expect = invariant(State::consistent_prefix);
+}
+
+model bug_no_truncate_check {
+    ..fixed;
+    const CHECK_TRUNCATE = false;
+    expect = property;
+}
+
+model bug_no_side_check {
+    ..fixed;
+    const CHECK_SIDE = false;
+    expect = property;
+}
+
+model bug_emit_partial {
+    ..fixed;
+    const HOLD_PARTIAL = false;
+    expect = invariant(State::consistent_prefix);
+}
+
+model bug_keep_since_on_replace {
+    ..fixed_with_since;
+    const RESET_SINCE_ON_REPLACE = false;
+    expect = invariant(State::consistent_prefix);
+}
+
+model bug_missing_reset_signal {
+    ..fixed;
+    const SIGNAL_RESET = false;
+    expect = invariant(State::consistent_prefix);
+}

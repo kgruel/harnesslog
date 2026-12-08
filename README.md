@@ -195,7 +195,8 @@ and the source type changed; each module's docstring says what else changed.
 ./dev setup     # uv sync, Python 3.12
 ./dev lint      # ty + ruff (autofix)
 ./dev test      # the default suite (needs neither siftd nor any log)
-./dev check     # lint + test
+./dev spec      # formal protocol checks in specs/ (optional; requires spock)
+./dev check     # lint + test (+ specs when spock is installed)
 SIFTD_SRC=<siftd checkout> FROZEN=<snapshot> ./dev parity   # the library against siftd's adapters
 ```
 

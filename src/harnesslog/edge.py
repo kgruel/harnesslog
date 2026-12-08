@@ -245,21 +245,18 @@ class Follower:
         """The records of newly completed lines, and whether earlier output was retracted."""
         reset = False
         try:
-            st = os.stat(self.path)
-        except OSError:
-            return [], False
-        identity = (st.st_dev, st.st_ino)
-        replaced = (self._identity is not None and identity != self._identity) or st.st_size < self._offset
-        if replaced or self._changed_beside():
-            reset = self._offset > 0  # before any line was read there is nothing to retract
-            if replaced:
-                self.since = 1  # the new file's line numbers are not the old file's
-            self._start()
-        try:
             with open(self.path, "rb") as f:
+                st = os.fstat(f.fileno())
+                identity = (st.st_dev, st.st_ino)
+                replaced = (self._identity is not None and identity != self._identity) or st.st_size < self._offset
+                if replaced or self._changed_beside():
+                    reset = self._offset > 0  # before any line was read there is nothing to retract
+                    if replaced:
+                        self.since = 1  # the new file's line numbers are not the old file's
+                    self._start()
                 f.seek(self._offset)
                 data = f.read()
-        except OSError:  # removed or replaced since the stat: read it at the next poll
+        except OSError:
             return [], reset
         self._identity = identity
         lines, _held = split_lines(data, first=self._next_line, offset=self._offset)
