@@ -8,7 +8,15 @@ listed function that no longer does I/O fails until it is removed from the list.
 
 The banned calls extend the design's list with what the review found it missed:
 ``Path.resolve``, ``exists``, ``stat`` and friends, ``date.today``, and
-``astimezone()`` with no zone (which reads the host's zone).
+``astimezone()`` with no zone (which reads the host's zone). And with what the
+verifiers found this detector missed: ``astimezone(None)``, ``fromtimestamp``
+without a zone, names imported from an I/O module (``from os import environ``),
+and the ``Path`` methods that change the filesystem.
+
+Matching is by name, without types, so two ``Path`` methods are not banned:
+``replace`` and ``group`` are also ``str.replace`` and ``re.Match.group``, which
+decoders call everywhere. Nor is ``datetime.timestamp()``, which reads the
+host's zone only for a naive datetime.
 """
 
 from __future__ import annotations
@@ -23,7 +31,11 @@ _IO_METHODS = frozenset({
     "read_text", "read_bytes", "write_text", "write_bytes", "open", "exists", "is_file", "is_dir",
     "stat", "lstat", "resolve", "glob", "rglob", "iterdir", "expanduser", "samefile", "absolute", "cwd", "home",
     "connect", "now", "utcnow", "today", "tzset",
+    "unlink", "mkdir", "rmdir", "rename", "touch", "chmod", "lchmod", "symlink_to", "hardlink_to", "readlink",
+    "is_symlink", "is_mount", "is_socket", "is_fifo", "is_block_device", "is_char_device", "owner", "walk",
 })
+# Methods that read the host's zone unless given one: (name, index of the zone argument).
+_ZONE_ARGUMENT = {"astimezone": 0, "fromtimestamp": 1}
 # Module roots whose every call is I/O or the clock.
 _IO_MODULES = frozenset({"os", "subprocess", "time", "socket", "shutil", "tempfile"})
 # Decorators that cache for the life of the process.
@@ -103,12 +115,18 @@ def _walk(tree: ast.AST) -> tuple[dict[str, list[str]], dict[str, set[tuple[str,
     same class (``self._start()``); calls on other objects (``d.get``) are not
     followed, so a common method name never spreads impurity it does not carry.
     """
-    io_modules = {
+    io_modules = {  # local names bound to an I/O module, or to something imported from one
         alias.asname or alias.name
         for node in ast.walk(tree)
         if isinstance(node, ast.Import)
         for alias in node.names
         if alias.name.split(".")[0] in _IO_MODULES
+    } | {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
+        and node.module.split(".")[0] in _IO_MODULES
+        for alias in node.names
     }
     found: dict[str, list[str]] = {}
     calls: dict[str, set[tuple[str, str]]] = {}
@@ -150,9 +168,17 @@ def _why(call: ast.Call, io_modules: set[str] = frozenset(_IO_MODULES)) -> str |
     if isinstance(func, ast.Attribute):
         if func.attr in _IO_METHODS:
             return name
-        if func.attr == "astimezone" and not call.args and not call.keywords:
-            return f"{name}() (the host's zone)"
+        if func.attr in _ZONE_ARGUMENT and _no_zone(call, _ZONE_ARGUMENT[func.attr]):
+            return f"{name}() with no zone (the host's)"
     return None
+
+
+def _no_zone(call: ast.Call, index: int) -> bool:
+    """Whether ``call`` passes no zone, or None, at position ``index`` or as ``tz=``."""
+    given = [kw.value for kw in call.keywords if kw.arg == "tz"]
+    if not given and len(call.args) > index:
+        given = [call.args[index]]
+    return not given or (isinstance(given[0], ast.Constant) and given[0].value is None)
 
 
 def _module_name(path: Path) -> str:
@@ -227,6 +253,33 @@ def test_imports_are_stdlib_and_the_library_itself():
         "__future__", "collections", "contextlib", "dataclasses", "datetime", "enum", "harnesslog", "hashlib",
         "io", "json", "logging", "os", "pathlib", "re", "sqlite3", "sys", "typing", "urllib", "zoneinfo",
     }
+
+
+def test_the_detector_sees_what_the_verifiers_said_it_missed():
+    snippet = '''
+from os import environ
+from subprocess import run as sh
+from os.path import exists as there
+def a(dt): return dt.astimezone(None)
+def b(dt): return dt.astimezone(tz=None)
+def c(ts): return datetime.fromtimestamp(ts)
+def d(ts): return date.fromtimestamp(ts)
+def e(ts): return datetime.fromtimestamp(ts, None)
+def f(): return environ.get("HOME")
+def g(): return sh(["git", "status"])
+def h(p): return there(p)
+def i(p): return p.unlink()
+def j(p): return p.mkdir(parents=True)
+def k(p, q): return p.rename(q)
+def l(p): return p.readlink()
+def m(p): return p.is_symlink()
+def ok1(ts): return datetime.fromtimestamp(ts, tz=UTC)
+def ok2(ts): return datetime.fromtimestamp(ts, UTC)
+def ok3(dt): return dt.astimezone(UTC)
+def ok4(s): return s.replace("a", "b")
+'''
+    found = impure_calls(ast.parse(snippet))
+    assert sorted(found) == list("abcdefghijklm")
 
 
 def test_the_detector_sees_what_the_review_said_the_design_missed():
