@@ -73,8 +73,9 @@ class Harness:
     (None when the source is not read as lines) and the unit, or a
     :class:`~harnesslog.records.Malformed`. ``decoder`` makes one stateful
     decoder per bundle. ``key`` gives a source's session key from its path
-    alone (None for a container that holds many sessions). ``native`` gives the
-    source's own id for a unit, when the format states one.
+    alone, or None when the path names no one session (a file that holds many,
+    or a path too short to name one). ``native`` gives the source's own id for a
+    unit, when the format states one.
 
     ``side_inputs`` declares, from the path alone, the raw side inputs a decode
     reads: a role name to a file (read as bytes) or a directory (read as a map
@@ -106,7 +107,9 @@ class Harness:
     unit_per_line: bool = True
     #: True for a format that writes local wall time (Aider): a bundle must name its timezone.
     local_time: bool = False
-    #: True when one source holds many sessions (siftd's ``DEDUP_STRATEGY = "session"``).
+    #: siftd's ``DEDUP_STRATEGY = "session"``: siftd identifies what it stores by session id, not by file.
+    #: True where one file holds many sessions (Aider, OpenCode), and for Antigravity, whose path still
+    #: names its one conversation (so ``key`` gives one).
     container: bool = False
 
 

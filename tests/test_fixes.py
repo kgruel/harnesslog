@@ -548,6 +548,13 @@ def test_lines_are_one_based_and_keep_their_newline():
     ("proj/0a1b.jsonl", SessionKey("claude_code", "0a1b")),
     ("proj/0a1b/subagents/agent-a77.jsonl", SessionKey("claude_code", "0a1b.a77", "0a1b")),
     ("proj/0a1b/subagents/nested/agent-a77.jsonl", SessionKey("claude_code", "0a1b.a77", "0a1b")),
+    # a directory named subagents further up is not the session's
+    ("/home/me/subagents/proj/sess-1/subagents/agent-a99.jsonl", SessionKey("claude_code", "sess-1.a99", "sess-1")),
+    ("/home/me/subagents/proj/sess-1/subagents/workflows/wf_1/agent-a9.jsonl",
+     SessionKey("claude_code", "sess-1.a9", "sess-1")),
+    # the root names no session: the log is keyed by its own name
+    ("/subagents/agent-a1.jsonl", SessionKey("claude_code", "agent-a1")),
+    ("subagents/agent-a1.jsonl", SessionKey("claude_code", "agent-a1")),
 ])
 def test_the_session_key_comes_from_the_path(path, key):
     assert CLAUDE.key(Path(path)) == key
@@ -561,6 +568,12 @@ def test_a_stated_id_that_disagrees_with_the_path_is_surfaced_and_the_key_stays_
     assert assembly.key_disagreements == ["claude_code::s2::agent::a1"]
     agrees = jsonl(user("hi", sessionId="s1", agentId="a1"))
     assert assemble(Bundle.of(CLAUDE, "p/s1/subagents/agent-a1.jsonl", agrees)).key_disagreements == []
+
+
+def test_a_copilot_path_with_no_session_directory_has_no_key():
+    copilot = BY_NAME["copilot_cli"]
+    assert copilot.key(Path("session-state/0a1b/events.jsonl")) == SessionKey("copilot_cli", "0a1b")
+    assert copilot.key(Path("events.jsonl")) is None
 
 
 def test_codex_and_pi_keys_are_the_session_uuid_in_the_file_name():

@@ -118,14 +118,19 @@ def key(path: PurePath) -> SessionKey:
 
     A top-level log is ``<project>/<session>.jsonl``. A sub-agent's is
     ``<project>/<session>/subagents/**/agent-<id>.jsonl``: its sid is
-    ``<session>.<id>`` and its parent ``<session>`` (rex-desk's spelling).
+    ``<session>.<id>`` and its parent ``<session>`` (rex-desk's spelling). The
+    ``subagents`` directory is the nearest one above the log, so a directory of
+    that name further up names no session; nor does the root.
     """
     match = _AGENT_LOG.fullmatch(path.name)
     if match:
         parts = path.parts[:-1]
-        for i, part in enumerate(parts):
-            if part == "subagents" and i >= 1 and parts[i - 1]:
-                return SessionKey(NAME, f"{parts[i - 1]}.{match.group(1)}", parts[i - 1])
+        for i in range(len(parts) - 1, 0, -1):
+            if parts[i] == "subagents":
+                session = parts[i - 1]
+                if session and session != path.anchor:
+                    return SessionKey(NAME, f"{session}.{match.group(1)}", session)
+                break
     return SessionKey(NAME, path.stem)
 
 

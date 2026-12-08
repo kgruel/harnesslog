@@ -91,9 +91,12 @@ def discover(locations=None) -> Iterator[Path]:
     yield from discover_files(locations, DEFAULT_LOCATIONS, ["**/events.jsonl"])
 
 
-def key(path: PurePath) -> SessionKey:
-    """The session an event file is: the directory it is in (``session-state/<id>/events.jsonl``)."""
-    return SessionKey(NAME, path.parent.name)
+def key(path: PurePath) -> SessionKey | None:
+    """The session an event file is: the directory it is in (``session-state/<id>/events.jsonl``).
+
+    None for a path with no directory to name one.
+    """
+    return SessionKey(NAME, path.parent.name) if path.parent.name else None
 
 
 def native(unit: dict) -> str | None:
