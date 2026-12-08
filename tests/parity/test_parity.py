@@ -24,8 +24,10 @@ Approved differences, each stated and counted in the report:
 - Aider's superseded ids (spellings siftd's database recorded) stay in siftd;
   the siftd side clears and counts them.
 
-The report (counts, and each differing source with its first difference) is
-written to ``PARITY_REPORT`` (default: ``parity-report.json`` in the scratch dir).
+The report (counts of sources, records, conversations and events, each
+differing source with its first difference, and the snapshot's symlinks to
+paths outside it, which neither side decodes) is written to ``PARITY_REPORT``
+(default: ``parity-report.json`` in the scratch dir).
 
 The siftd process runs with HOME and XDG_DATA_HOME, XDG_CONFIG_HOME,
 XDG_STATE_HOME and XDG_CACHE_HOME pointed at fresh directories in a scratch
@@ -150,6 +152,24 @@ def _frozen_sources() -> list[dict]:
     return out
 
 
+def _links_outside_snapshot() -> dict[str, list[str]]:
+    """Logs and sidecars in the snapshot that are symlinks to a path outside it, judged by the link's text
+    alone (the target is never opened). Discovery on both sides skips them, as it skips any file that
+    resolves outside its root. Claude Code links a forked session's sub-agent logs to the original's."""
+    out: dict[str, list[str]] = {}
+    for name, root in FROZEN_ROOTS.items():
+        base = Path(FROZEN) / root
+        for dirpath, _dirs, files in os.walk(base / "brain" if name == "antigravity_cli" else base):
+            for file_name in files:
+                path = Path(dirpath) / file_name
+                if not file_name.endswith((".jsonl", ".json")) or not path.is_symlink():
+                    continue
+                target = os.readlink(path)
+                if os.path.isabs(target) and not Path(target).is_relative_to(FROZEN):
+                    out.setdefault(name, []).append(str(path))
+    return {name: sorted(paths) for name, paths in out.items()}
+
+
 def _held(spec: dict) -> int | None:
     """Where the last complete line ends, for a source whose final line is unterminated."""
     if spec["kind"] != "file" or not BY_NAME[spec["harness"]].lines:
@@ -161,6 +181,19 @@ def _held(spec: dict) -> int | None:
 
 
 CACHE = SideCache()
+
+EVENTS = ("prompts", "responses", "tool_calls")
+
+
+def _events(conversations: list[dict]) -> dict[str, int]:
+    """The events of canonical conversations: prompts, responses (preamble included) and tool calls."""
+    out = dict.fromkeys(EVENTS, 0)
+    for conv in conversations:
+        responses = [r for p in conv["prompts"] for r in p["responses"]] + conv["preamble"]
+        out["prompts"] += len(conv["prompts"])
+        out["responses"] += len(responses)
+        out["tool_calls"] += sum(len(r["tool_calls"]) for r in responses)
+    return out
 
 
 def _library(spec: dict, *, full: bool = False) -> dict:
@@ -185,6 +218,7 @@ def _library(spec: dict, *, full: bool = False) -> dict:
         "n_records": len(stream),
         "conversations": canon.digest(conversations),
         "n_conversations": len(conversations),
+        "n_events": _events(conversations),
         "ledger": canon.digest(ledger),
         "key": None if assembly.key is None else [assembly.key.sid, assembly.key.parent],
         "external_ids": [c["external_id"] for c in conversations],
@@ -214,6 +248,17 @@ def test_discovery_finds_what_siftd_finds(scratch):
         assert sorted(str(p) for p in discover(h, [Path(root)])) == theirs[name]["claimed"], name
 
 
+def test_tool_aliases_are_siftds_and_target_its_canonical_tools(scratch):
+    """The alias tables are lifted unchanged, and every target is a tool siftd's storage seeds
+    (siftd's test_tool_aliases property 1, which needs its taxonomy)."""
+    rows = _siftd({"mode": "aliases", "harnesses": sorted(BY_NAME)}, scratch)
+    canonical = set(rows[0]["canonical"])
+    theirs = {row["harness"]: row["aliases"] for row in rows[1:]}
+    for name, h in sorted(BY_NAME.items()):
+        assert dict(h.tool_aliases) == theirs[name], name
+        assert not {t for t in h.tool_aliases.values() if t not in canonical}, name
+
+
 def test_every_source_decodes_as_siftd_decodes_it(scratch):
     sources = _fixture_sources(scratch) + _frozen_sources()
     for i, spec in enumerate(sources):
@@ -227,6 +272,10 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
     theirs = {row["id"]: row for row in _siftd(job, scratch)}
 
     report: dict = {"by_harness": {}, "differences": [], "approved": {}, "path_identity": {}}
+    links = _links_outside_snapshot()
+    report["links_outside_snapshot"] = links
+    decoded = {spec["path"] for spec in sources}
+    assert not decoded & {p for paths in links.values() for p in paths}, "a link out of the snapshot was decoded"
     counts: Counter = Counter()
     differing = []
     for spec in sources:
@@ -235,6 +284,8 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
         counts[(group, "sources")] += 1
         counts[(group, "records")] += mine.get("n_records", 0)
         counts[(group, "conversations")] += mine.get("n_conversations", 0)
+        for kind, n in mine.get("n_events", {}).items():
+            counts[(group, kind)] += n
         counts[(group, "git_calls")] += siftd.get("git_calls", 0)
         counts[(group, "superseded_ids")] += siftd.get("superseded_ids", 0)
         for k in ("task_logs_named", "task_logs_read", "task_logs_outside"):
@@ -278,6 +329,7 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
         "sources": sum(n for (g, w), n in counts.items() if w == "sources"),
         "records": sum(n for (g, w), n in counts.items() if w == "records"),
         "conversations": sum(n for (g, w), n in counts.items() if w == "conversations"),
+        **{kind: sum(n for (g, w), n in counts.items() if w == kind) for kind in EVENTS},
         "differing_sources": len(report["differences"]),
     }
     out = Path(os.environ.get("PARITY_REPORT") or scratch / "parity-report.json")

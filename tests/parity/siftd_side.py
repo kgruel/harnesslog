@@ -7,7 +7,9 @@ The job names the sources; for each, this decodes it with siftd's own adapter
 ``decode``, and its ``assemble``) and writes one JSON line: digests of the
 canonical record stream, conversations and ledger (``"mode": "digest"``), or the
 canonical values themselves (``"mode": "full"``). With ``"mode": "discover"`` it
-lists what siftd's ``discover`` and ``can_handle`` find under each root.
+lists what siftd's ``discover`` and ``can_handle`` find under each root; with
+``"mode": "aliases"``, each adapter's ``TOOL_ALIASES`` and the canonical tools
+siftd's storage seeds.
 
 Two things siftd would read that the library does not are pinned, and counted,
 so both sides see the same inputs:
@@ -128,13 +130,21 @@ def _decode(module, spec: dict) -> dict:
 def main(job_path: str, out_path: str) -> int:
     job = json.loads(Path(job_path).read_text())
     modules = {}
-    for name in {spec["harness"] for spec in job.get("sources", [])} | set(job.get("roots", {})):
+    names = {spec["harness"] for spec in job.get("sources", [])} | set(job.get("roots", {})) | set(job.get("harnesses", []))
+    for name in names:
         module = importlib.import_module(f"siftd.adapters.{name}")
         _patch_truncation(module)
         if name == "antigravity_cli":
             _patch_task_log(module, job.get("task_log_remap"))
         modules[name] = module
     with open(out_path, "w", encoding="utf-8") as out:
+        if job["mode"] == "aliases":
+            from siftd.storage.sqlite import CANONICAL_TOOLS
+
+            out.write(json.dumps({"canonical": sorted(t["name"] for t in CANONICAL_TOOLS)}) + "\n")
+            for name in sorted(job["harnesses"]):
+                out.write(json.dumps({"harness": name, "aliases": dict(modules[name].TOOL_ALIASES)}) + "\n")
+            return 0
         if job["mode"] == "discover":
             for name, roots in job["roots"].items():
                 found = list(modules[name].discover(roots))

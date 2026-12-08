@@ -158,6 +158,7 @@ and the source type changed; each module's docstring says what else changed.
 | `lines.py`, `harness.py`, `edge.py` | new |
 | `tests/fixtures/adapters/` | siftd's 48 non-web goldens, unchanged |
 | `tests/lifted/` | siftd's adapter tests, bodies unchanged, through `siftd_shim.py` |
+| `tests/test_tool_aliases.py` | siftd `tests/architecture/test_tool_aliases.py`, properties 2 and 3 (property 1 needs siftd's `CANONICAL_TOOLS` and runs in the parity lane) |
 
 ## Development
 
@@ -171,7 +172,9 @@ SIFTD_SRC=<siftd checkout> FROZEN=<snapshot> ./dev parity   # the library agains
 
 The parity lane installs siftd (offline, not editable) into its own
 environment, decodes every source on both sides, and requires the complete
-records, conversations and ledgers to be equal. Its approved differences are
-stated in `tests/parity/test_parity.py`.
+records, conversations and ledgers to be equal, and the tool alias tables to be
+siftd's. Its approved differences are stated in `tests/parity/test_parity.py`.
+Point `TMPDIR` at a scratch directory: the siftd process gets a fresh `HOME` and
+XDG directories there.
 
 MIT licensed.
