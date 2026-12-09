@@ -108,10 +108,78 @@ def test_public_error_hierarchy_and_follower_constructor_guards(tmp_path: Path) 
     for name in ("aider", "opencode", "vscode"):
         with pytest.raises(ValueError, match="cannot be followed"):
             hl.Follower(BY_NAME[name], tmp_path / "x")
+    with pytest.raises(ValueError, match="since"):
+        hl.Follower(CLAUDE, tmp_path / "s1.jsonl", since=0)
+    with pytest.raises(ValueError, match="from_end"):
+        hl.Follower(CLAUDE, tmp_path / "s1.jsonl", since=2, from_end=True)
+    with pytest.raises(ValueError, match="cursor"):
+        hl.Follower(CLAUDE, tmp_path / "s1.jsonl", since=2, cursor=hl.Cursor())
+    with pytest.raises(ValueError, match="from_end"):
+        hl.Follower(CLAUDE, tmp_path / "s1.jsonl", from_end=True, cursor=hl.Cursor())
+    with pytest.raises(ValueError, match="device and inode"):
+        hl.Follower(CLAUDE, tmp_path / "s1.jsonl", cursor=hl.Cursor(device=1, inode=None))
+    with pytest.raises(ValueError, match="invalid cursor"):
+        hl.Follower(CLAUDE, tmp_path / "s1.jsonl", cursor=hl.Cursor(offset=-1))
     aider_file = tmp_path / ".aider.chat.history.md"
     aider_file.write_bytes(AIDER_LOG)
     with pytest.raises(ValueError, match="zone"):
         hl.open_file(AIDER, aider_file)
+
+
+def test_follower_cursor_from_end_and_delete_signal(tmp_path: Path) -> None:
+    """Public Cursor handoff, from_end EOF attach (with partial tail), and delete detection."""
+    path = tmp_path / "p" / "s1.jsonl"
+    path.parent.mkdir()
+    line1 = _jsonl(_claude_user("one"))
+    line2 = _jsonl(_claude_user("two"))
+    partial_head = b'{"type":"user","sessionId":"s1","uuid":"u-three","timestamp":"2026-12-07T10:00:02Z","message":'
+    partial_tail = b'{"role":"user","content":"three"}}\n'
+    path.write_bytes(line1 + line2 + partial_head)
+
+    # 1. Attach at EOF: consumes lines 1..2 silently, holds partial line 3, exposes public Cursor
+    tail = hl.Follower(CLAUDE, path, from_end=True)
+    st = path.stat()
+    assert not tail.deleted
+    assert tail.cursor == hl.Cursor(
+        device=st.st_dev, inode=st.st_ino, offset=len(line1) + len(line2), next_line=3, next_unit=2,
+    )
+    assert tail.poll() == ([], False)
+
+    # Complete line 3 -> emitted cleanly with original line number 3 and unit 2
+    with path.open("ab") as f:
+        f.write(partial_tail)
+    recs, reset = tail.poll()
+    assert not reset and [(at.line, at.unit, at.native) for at, _, _ in recs] == [(3, 2, "u-three")]
+    saved = tail.cursor
+    assert saved.next_line == 4 and saved.next_unit == 3 and saved.offset == path.stat().st_size
+
+    # 2. Cursor handoff into a fresh Follower: resumes seamlessly on append, resets on truncation
+    resumed = hl.Follower(CLAUDE, path, cursor=saved)
+    assert resumed.cursor == saved and not resumed.deleted
+    line4 = _jsonl(_claude_user("four"))
+    with path.open("ab") as f:
+        f.write(line4)
+    recs4, reset4 = resumed.poll()
+    assert not reset4 and [(at.line, at.unit, at.native) for at, _, _ in recs4] == [(4, 3, "u-four")]
+
+    # Truncating to a shorter file after cursor handoff triggers reset and re-emits from line 1
+    resumed2 = hl.Follower(CLAUDE, path, cursor=resumed.cursor)
+    path.write_bytes(_jsonl(_claude_user("fresh")))
+    recs_trunc, reset_trunc = resumed2.poll()
+    assert reset_trunc and [(at.line, at.native) for at, rec, _ in recs_trunc if type(rec).__name__ == "PromptRec"] == [(1, "u-fresh")]
+
+    # 3. Delete signal: absent file never seen -> deleted=False; seen file unlinked -> deleted=True
+    missing = tmp_path / "p" / "never.jsonl"
+    f_missing = hl.Follower(CLAUDE, missing, from_end=True)
+    assert f_missing.poll() == ([], False) and not f_missing.deleted and f_missing.cursor == hl.Cursor()
+
+    path.unlink()
+    assert resumed2.poll() == ([], False) and resumed2.deleted
+    # Recreating path after observed deletion resets cleanly and clears deleted
+    path.write_bytes(_jsonl(_claude_user("reborn")))
+    recs_reborn, reset_reborn = resumed2.poll()
+    assert reset_reborn and not resumed2.deleted
+    assert [at.native for at, rec, _ in recs_reborn if type(rec).__name__ == "PromptRec"] == ["u-reborn"]
 
 
 def test_display_code_is_not_in_the_library() -> None:

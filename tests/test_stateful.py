@@ -499,12 +499,52 @@ class FollowerStateMachine(RuleBasedStateMachine):
         self.uid += 1
         return _claude_line(self.uid, text)
 
-    @initialize(since=st.integers(1, 3), start_present=st.booleans(), init_lines=st.integers(0, 3))
-    def setup(self, since: int, start_present: bool, init_lines: int) -> None:
-        self.effective_since = since
+    @initialize(
+        since=st.integers(1, 3),
+        from_end=st.booleans(),
+        start_present=st.booleans(),
+        init_lines=st.integers(0, 3),
+    )
+    def setup(self, since: int, from_end: bool, start_present: bool, init_lines: int) -> None:
         if start_present:
             self.path.write_bytes(b"".join(self._next_line() for _ in range(init_lines)))
-        self.follower = hl.Follower(CLAUDE, self.path, since=since)
+        if from_end:
+            self.follower = hl.Follower(CLAUDE, self.path, from_end=True)
+            if start_present:
+                self.ever_saw_file = True
+                full = hl.open_file(CLAUDE, self.path)
+                self.last_polled_offset = sum(len(ln.data) for ln in full.lines if ln.data is not None)
+                self.last_polled_side = full.side
+                self.effective_since = init_lines + 1
+                st_res = self.path.stat()
+                assert self.follower.cursor == hl.Cursor(
+                    device=st_res.st_dev,
+                    inode=st_res.st_ino,
+                    offset=self.last_polled_offset,
+                    next_line=init_lines + 1,
+                    next_unit=init_lines,
+                )
+            else:
+                self.effective_since = 1
+                assert self.follower.cursor == hl.Cursor()
+            assert not self.follower.deleted
+        else:
+            self.effective_since = since
+            self.follower = hl.Follower(CLAUDE, self.path, since=since)
+            assert self.follower.cursor == hl.Cursor() and not self.follower.deleted
+
+    @precondition(lambda self: self.follower is not None and not self.follower.deleted)
+    @rule()
+    def handoff_cursor(self) -> None:
+        """Rebuild Follower from the public Cursor; subsequent emissions start at cursor.next_line."""
+        assert self.follower is not None
+        cur = self.follower.cursor
+        self.follower = hl.Follower(CLAUDE, self.path, cursor=cur)
+        assert self.follower.cursor == cur and not self.follower.deleted
+        self.emitted.clear()
+        self.effective_since = cur.next_line
+        if self.path.exists():
+            self.last_polled_side = hl.open_file(CLAUDE, self.path).side
 
     @precondition(lambda self: not self.partial_open and not self.unpolled_truncate)
     @rule(kind=st.sampled_from(["user", "utf8", "blank", "malformed"]))
@@ -578,6 +618,7 @@ class FollowerStateMachine(RuleBasedStateMachine):
         new, reset = self.follower.poll()
         if not self.path.exists():
             assert new == [] and not reset
+            assert self.follower.deleted is self.ever_saw_file
             return
         full = hl.open_file(CLAUDE, self.path)
         side_changed = self.last_polled_offset > 0 and full.side != self.last_polled_side
@@ -593,6 +634,11 @@ class FollowerStateMachine(RuleBasedStateMachine):
         expected = [item for item in hl.records(full) if item[0].part == "unit" and (item[0].line is None or item[0].line >= self.effective_since)]
         assert self.emitted == expected and self.follower.bundle.side == full.side
         assert all(ln is not None and ln.data is not None and ln.data.endswith(b"\n") for _, _, ln in self.emitted)
+        assert not self.follower.deleted
+        st_res = self.path.stat()
+        cur = self.follower.cursor
+        assert cur.device == st_res.st_dev and cur.inode == st_res.st_ino
+        assert cur.offset == self.last_polled_offset and cur.next_line == len(full.lines) + 1
 
     def teardown(self) -> None:
         self._tmp.cleanup()

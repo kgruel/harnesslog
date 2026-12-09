@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from datetime import tzinfo
 from pathlib import Path, PurePath
 from typing import Any, TypeVar
@@ -145,6 +146,24 @@ def open_file(
     )
 
 
+@dataclass(frozen=True)
+class Cursor:
+    """Position of a :class:`Follower` through the last complete line read.
+
+    Pass a saved cursor to ``Follower(..., cursor=cursor)`` to resume tailing
+    from the same file incarnation: the new follower seeds decoder state through
+    ``next_line - 1`` without re-emitting those records, emits from
+    ``next_line`` on, and resets to line 1 if the file was truncated, replaced,
+    or removed in the meantime.
+    """
+
+    device: int | None = None
+    inode: int | None = None
+    offset: int = 0
+    next_line: int = 1
+    next_unit: int = 0
+
+
 class Follower:
     """Tail one growing source: each :meth:`poll` returns the records of the lines completed since the last.
 
@@ -152,6 +171,13 @@ class Follower:
     decodes from the start and returns the records of lines numbered ``since``
     or later (an earlier line's records are decoded but not returned, because
     the decoder's state depends on them).
+
+    Pass ``from_end=True`` to attach at the current end of complete lines: the
+    constructor seeds the decoder through existing complete lines, advances
+    :attr:`cursor`, and sets ``since`` to ``cursor.next_line`` so subsequent
+    polls return only newly completed lines (or line 1 onward if the file is
+    later replaced or truncated). Pass ``cursor=...`` to hand off from an
+    earlier :class:`Cursor`.
 
     ``poll`` returns ``(records, reset)``. ``reset`` is True when what was
     returned before no longer stands: the file was replaced or truncated, a side
@@ -163,6 +189,10 @@ class Follower:
     replaced or truncated, its numbers name none of the new file's lines, so
     ``since`` becomes 1 and every record of the new file is returned. Nothing
     is retracted before a line has been read, so a change found then is no reset.
+
+    When a previously seen file disappears on :meth:`poll`, ``poll`` returns
+    ``([], False)`` and :attr:`deleted` becomes True until a file reappears at
+    ``path`` (which triggers a replacement reset).
 
     Lines decode as they complete, so the records equal those of decoding the
     whole file, with two stated exceptions: no ``finish()`` records (the end of
@@ -180,6 +210,8 @@ class Follower:
         path: Path,
         *,
         since: int = 1,
+        from_end: bool = False,
+        cursor: Cursor | None = None,
         tz: tzinfo | None = None,
         cache: SideCache | None = None,
     ) -> None:
@@ -187,18 +219,40 @@ class Follower:
             raise ValueError(f"{harness.name} cannot be followed line by line; decode it whole with open_file")
         if harness.local_time and tz is None:
             raise ValueError(f"{harness.name} writes local wall time: name the zone it was written in (tz=...)")
+        if since < 1:
+            raise ValueError(f"since must be >= 1, got {since}")
+        if from_end and cursor is not None:
+            raise ValueError("cannot pass both from_end and cursor")
+        if from_end and since != 1:
+            raise ValueError("cannot pass both since and from_end")
+        if cursor is not None:
+            if since != 1:
+                raise ValueError("cannot pass both since and cursor")
+            if (cursor.device is None) != (cursor.inode is None):
+                raise ValueError("cursor device and inode must either both be set or both be None")
+            if cursor.offset < 0 or cursor.next_line < 1 or cursor.next_unit < 0:
+                raise ValueError(f"invalid cursor position: {cursor!r}")
         self.harness = harness
         self.path = Path(path)
         self.since = since
         self._tz = tz
         self._cache = cache if cache is not None else SideCache()
         self._start()
+        if cursor is not None:
+            self.since = cursor.next_line
+            self._identity = (cursor.device, cursor.inode) if cursor.device is not None and cursor.inode is not None else None
+            self._prior_cursor = cursor
+        elif from_end:
+            self.poll()
+            self.since = self._next_line
 
     def _start(self) -> None:
         self._identity: tuple[int, int] | None = None
         self._offset = 0  # bytes consumed through the last complete line
         self._next_line = 1
         self._next_unit = 0
+        self._prior_cursor: Cursor | None = None
+        self._deleted = False
         self._side_paths = {role: Path(p) for role, p in self.harness.side_inputs(PurePath(self.path)).items()}
         self._side_sigs = self._side_signatures()
         self._fact_sigs = self._fact_signatures()
@@ -215,6 +269,25 @@ class Follower:
     def bundle(self) -> Bundle:
         """What the current decode reads besides the lines: the path, side inputs, facts and zone."""
         return self._bundle
+
+    @property
+    def cursor(self) -> Cursor:
+        """Current file identity and position through the last complete line read."""
+        if self._prior_cursor is not None:
+            return self._prior_cursor
+        dev, ino = self._identity if self._identity is not None else (None, None)
+        return Cursor(
+            device=dev,
+            inode=ino,
+            offset=self._offset,
+            next_line=self._next_line,
+            next_unit=self._next_unit,
+        )
+
+    @property
+    def deleted(self) -> bool:
+        """True when a previously seen file was absent on the most recent poll."""
+        return self._deleted
 
     def _side_signatures(self) -> dict[str, object]:
         sigs: dict[str, object] = {}
@@ -244,18 +317,28 @@ class Follower:
     def poll(self) -> tuple[list[tuple[At, Record, Line | None]], bool]:
         """The records of newly completed lines, and whether earlier output was retracted."""
         reset = False
+        seen_offset = self._prior_cursor.offset if self._prior_cursor is not None else self._offset
         try:
             with open(self.path, "rb") as f:
                 st = os.fstat(f.fileno())
                 identity = (st.st_dev, st.st_ino)
-                replaced = (self._identity is not None and identity != self._identity) or st.st_size < self._offset
+                replaced = (
+                    self._deleted
+                    or (self._identity is not None and identity != self._identity)
+                    or st.st_size < seen_offset
+                )
                 if replaced or self._changed_beside():
-                    reset = self._offset > 0  # before any line was read there is nothing to retract
+                    reset = seen_offset > 0  # before any line was read there is nothing to retract
                     if replaced:
                         self.since = 1  # the new file's line numbers are not the old file's
                     self._start()
+                self._prior_cursor = None
                 f.seek(self._offset)
                 data = f.read()
+        except (FileNotFoundError, NotADirectoryError):
+            if self._identity is not None:
+                self._deleted = True
+            return [], reset
         except OSError:
             return [], reset
         self._identity = identity

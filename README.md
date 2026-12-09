@@ -136,7 +136,8 @@ Bundle(harness, path, lines, held, side, facts, tz, identity_path);  Bundle.of(h
 Harness(name, info, version, roots, read, decoder, key, discover, claims, ...)
 SessionKey(harness, sid, parent)  Line(n, offset, data)  At(part, unit, line, offset, i, native)  split_lines(data)
 open_file(harness, path, *, tz, cache, identity_path)    read_side(harness, path)    read_facts(harness, path, cache)
-discover(harness, roots)          SideCache               Follower(harness, path, *, since, tz, cache).poll()
+discover(harness, roots)          SideCache               Cursor(device, inode, offset, next_line, next_unit)
+Follower(harness, path, *, since, from_end, cursor, tz, cache)  # .poll(), .bundle, .cursor, .deleted
 CREDENTIAL, CREDENTIAL_BYTES      Ledger, Assembler       harnesslog.records, harnesslog.tree
 DecodeError, the base of AdapterParseError (a source that cannot be read), AssemblyError, NotCacheable
 ```

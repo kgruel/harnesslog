@@ -19,7 +19,7 @@ from harnesslog.assembly import (
 )
 from harnesslog.cachekey import IR_VERSION, NotCacheable, cache_key, inputs, parse_zone, zone
 from harnesslog.credentials import CREDENTIAL, CREDENTIAL_BYTES
-from harnesslog.edge import Follower, SideCache, discover, open_file, read_facts, read_side
+from harnesslog.edge import Cursor, Follower, SideCache, discover, open_file, read_facts, read_side
 from harnesslog.harness import Bundle, Decoder, Harness, SessionKey
 from harnesslog.lines import At, Line, split_lines
 
@@ -35,6 +35,7 @@ __all__ = [
     "AssemblyError",
     "At",
     "Bundle",
+    "Cursor",
     "DecodeError",
     "Decoder",
     "Follower",

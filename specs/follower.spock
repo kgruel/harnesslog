@@ -12,8 +12,9 @@ const MAX_LINES: Int;
 const MAX_INODES: Int;
 const MAX_SIDE: Int;
 const INITIAL_SINCE: Int;
+const INITIAL_LINES: Int;
 
-// Implementation toggles (all true in the fixed implementation).
+// Implementation toggles (all true in the fixed implementation; mode toggles false by default).
 const OPEN_THEN_FSTAT: Bool;
 const CHECK_IDENTITY: Bool;
 const CHECK_TRUNCATE: Bool;
@@ -21,6 +22,11 @@ const CHECK_SIDE: Bool;
 const HOLD_PARTIAL: Bool;
 const RESET_SINCE_ON_REPLACE: Bool;
 const SIGNAL_RESET: Bool;
+const FROM_END: Bool;
+const CHECK_DELETED_ON_RECREATE: Bool;
+const ALLOW_INODE_RECYCLE: Bool;
+const ALLOW_CURSOR_HANDOFF: Bool;
+const CHECK_PRIOR_OFFSET: Bool;
 
 type Inode = 0..MAX_INODES;
 
@@ -57,13 +63,18 @@ struct State {
     pc: PollPc,
     identity: Option<Inode>,
     offset: Int,
+    prior_offset: Int,
     next_line: Int,
     since: Int,
+    deleted: Bool,
     side_sig: Int,
     bundle_side: Int,
 
     // Ground-truth observer / caller state
     first_seen_gen: Option<Int>,
+    first_seen_since: Int,
+    last_read_gen: Option<Int>,
+    handed_off: Bool,
     emitted: Seq<Emitted>,
 }
 
@@ -108,8 +119,9 @@ fn all_consistent(s: Seq<Emitted>, i: Int, g: Int, side: Int, first_line: Int) -
 
 impl State {
     action init() -> State {
-        let f0 = FileState { gen: 0, lines: 0, partial: false, truncated: false };
+        let f0 = FileState { gen: 0, lines: INITIAL_LINES, partial: false, truncated: false };
         let empty: Seq<Emitted> = [];
+        let start_since = if FROM_END { INITIAL_LINES + 1 } else { INITIAL_SINCE };
         State {
             inodes: { 0 -> f0 },
             dir_entry: Some(0),
@@ -118,13 +130,18 @@ impl State {
             side: 0,
             writer_done: false,
             pc: Idle,
-            identity: None,
-            offset: 0,
-            next_line: 1,
-            since: INITIAL_SINCE,
+            identity: if FROM_END { Some(0) } else { None },
+            offset: if FROM_END { INITIAL_LINES * 2 } else { 0 },
+            prior_offset: 0,
+            next_line: if FROM_END { INITIAL_LINES + 1 } else { 1 },
+            since: start_since,
+            deleted: false,
             side_sig: 0,
             bundle_side: 0,
-            first_seen_gen: None,
+            first_seen_gen: if FROM_END { Some(0) } else { None },
+            first_seen_since: start_since,
+            last_read_gen: if FROM_END { Some(0) } else { None },
+            handed_off: false,
             emitted: empty,
         }
     }
@@ -161,13 +178,20 @@ impl State {
         Self { ..self, inodes: self.inodes.update(ino, f2) }
     }
 
-    // Truncate the current file in place to 0 bytes (same inode, fresh generation).
+    // Truncate the current file in place to a shorter size (same inode, fresh generation).
+    // Premise: in-place truncation leaves the file strictly smaller than the follower's seen offset.
     action writer_truncate(self) -> State {
         require !self.writer_done;
         require let Some(ino) = self.dir_entry;
         let f = self.inodes[ino];
         require !f.truncated && (f.lines > 0 || f.partial);
-        let f2 = FileState { gen: self.next_gen, lines: 0, partial: false, truncated: true };
+        let seen = if self.prior_offset > self.offset { self.prior_offset } else { self.offset };
+        let new_lines = one_of(0..=MAX_LINES);
+        require new_lines < f.lines || (new_lines == 0 && f.partial);
+        require seen == 0 || new_lines * 2 < seen;
+        // Also never truncate to non-zero before the follower has seen this file (would be indistinguishable from initial content).
+        require new_lines == 0 || seen > 0;
+        let f2 = FileState { gen: self.next_gen, lines: new_lines, partial: false, truncated: true };
         Self {
             ..self,
             inodes: self.inodes.update(ino, f2),
@@ -198,12 +222,30 @@ impl State {
         }
     }
 
-    // Transiently unlink path (it may later be recreated via atomic_replace).
+    // Transiently or permanently unlink path.
     action writer_unlink(self) -> State {
         require !self.writer_done;
         require self.dir_entry != None;
-        require self.next_ino < MAX_INODES;
+        require self.next_ino < MAX_INODES || ALLOW_INODE_RECYCLE;
         Self { ..self, dir_entry: None }
+    }
+
+    // Recreate an unlinked path reusing inode 0 AFTER a poll observed the deletion.
+    // Proves `deleted` closes the inode-recycling ABA window once deletion was observed.
+    action writer_recycle_inode(self) -> State {
+        require ALLOW_INODE_RECYCLE;
+        require !self.writer_done;
+        require self.dir_entry == None;
+        require self.deleted;
+        require self.next_gen < MAX_INODES + 1;
+        let new_lines = one_of(0..=MAX_LINES);
+        let f_new = FileState { gen: self.next_gen, lines: new_lines, partial: false, truncated: false };
+        Self {
+            ..self,
+            inodes: self.inodes.update(0, f_new),
+            dir_entry: Some(0),
+            next_gen: self.next_gen + 1,
+        }
     }
 
     // Update a side input (meta.json / task log) or fact source.
@@ -213,10 +255,9 @@ impl State {
         Self { ..self, side: self.side + 1 }
     }
 
-    // Writer stops mutating (with a live path present) so convergence can be checked.
+    // Writer stops mutating (path may be live or permanently deleted) so convergence can be checked.
     action writer_stop(self) -> State {
         require !self.writer_done;
-        require self.dir_entry != None;
         Self { ..self, writer_done: true }
     }
 
@@ -323,8 +364,17 @@ impl State {
     action poll_open_fstat(self) -> State {
         require OPEN_THEN_FSTAT;
         require self.pc == Idle;
+        let seen_offset = if CHECK_PRIOR_OFFSET && self.prior_offset > self.offset {
+            self.prior_offset
+        } else {
+            self.offset
+        };
         match self.dir_entry {
-            None => self,
+            None => if self.identity != None {
+                Self { ..self, deleted: true }
+            } else {
+                self
+            },
             Some(fd) => {
                 let f = self.inodes[fd];
                 let sz = file_size(f);
@@ -332,23 +382,25 @@ impl State {
                     None => false,
                     Some(prev) => prev != fd,
                 };
-                let truncated = CHECK_TRUNCATE && sz < self.offset;
-                let replaced = id_changed || truncated;
+                let truncated = CHECK_TRUNCATE && sz < seen_offset;
+                let replaced = (CHECK_DELETED_ON_RECREATE && self.deleted) || id_changed || truncated;
                 let side_changed = CHECK_SIDE && self.side != self.side_sig;
                 let first_gen = match self.first_seen_gen {
                     None => Some(f.gen),
                     Some(g) => Some(g),
                 };
                 if replaced || side_changed {
-                    let reset = SIGNAL_RESET && self.offset > 0;
+                    let reset = SIGNAL_RESET && seen_offset > 0;
                     let new_since = if replaced && RESET_SINCE_ON_REPLACE { 1 } else { self.since };
                     Self {
                         ..self,
                         pc: Opened { fd, reset },
                         identity: None,
                         offset: 0,
+                        prior_offset: 0,
                         next_line: 1,
                         since: new_since,
+                        deleted: false,
                         side_sig: self.side,
                         bundle_side: self.side,
                         first_seen_gen: first_gen,
@@ -357,10 +409,39 @@ impl State {
                     Self {
                         ..self,
                         pc: Opened { fd, reset: false },
+                        prior_offset: 0,
+                        deleted: false,
                         first_seen_gen: first_gen,
                     }
                 }
             }
+        }
+    }
+
+    // Cursor handoff: construct a fresh Follower from self.cursor (at most once per run).
+    // The new follower starts unseeded (offset=0, next_line=1) with prior_offset=cursor.offset
+    // and since=cursor.next_line; caller keeps its own emitted stream starting at cursor.next_line.
+    action handoff_to_cursor(self) -> State {
+        require ALLOW_CURSOR_HANDOFF;
+        require !self.handed_off;
+        require self.pc == Idle;
+        require self.identity != None;
+        require !self.deleted;
+        let cur_offset = if self.prior_offset > self.offset { self.prior_offset } else { self.offset };
+        let empty: Seq<Emitted> = [];
+        Self {
+            ..self,
+            offset: 0,
+            prior_offset: cur_offset,
+            next_line: 1,
+            since: self.next_line,
+            deleted: false,
+            side_sig: self.side,
+            bundle_side: self.side,
+            first_seen_gen: self.last_read_gen,
+            first_seen_since: self.next_line,
+            handed_off: true,
+            emitted: empty,
         }
     }
 
@@ -401,12 +482,18 @@ impl State {
             self.offset + complete_count * 2
         };
         let new_next_line = self.next_line + complete_count + (if emit_partial { 1 } else { 0 });
+        let new_last_gen = if reset || complete_count > 0 || emit_partial || self.last_read_gen == None {
+            Some(f.gen)
+        } else {
+            self.last_read_gen
+        };
         Self {
             ..self,
             pc: Idle,
             identity: Some(fd),
             offset: new_offset,
             next_line: new_next_line,
+            last_read_gen: new_last_gen,
             emitted: base ++ complete_new ++ torn_rec,
         }
     }
@@ -428,13 +515,15 @@ impl State {
             self.writer_truncate(),
             self.writer_atomic_replace(),
             self.writer_unlink(),
+            self.writer_recycle_inode(),
             self.writer_update_side(),
             self.writer_stop(),
+            self.handoff_to_cursor(),
             self.poll_step(),
         }
     }
 
-    // --- Safety invariant ---
+    // --- Safety invariants ---
 
     // Every non-retracted sequence held by the caller is an exact, untorn,
     // contiguous prefix of ONE consistent (file_gen, side_ver) pair, starting
@@ -446,30 +535,35 @@ impl State {
             let first = self.emitted[0];
             let valid_start = match self.first_seen_gen {
                 None => false,
-                Some(g0) => if first.gen == g0 { first.line == INITIAL_SINCE } else { first.line == 1 },
+                Some(g0) => if first.gen == g0 { first.line == self.first_seen_since } else { first.line == 1 },
             };
             valid_start && all_consistent(self.emitted, 0, first.gen, first.side, first.line)
         }
     }
 
+    // `deleted` is never raised for a path that was never observed.
+    fn deleted_only_after_seen(self) -> Bool {
+        !self.deleted || self.identity != None
+    }
+
     // --- Liveness / convergence ---
 
-    // Follower has caught up to the live path and current side version.
+    // Follower has caught up to the live path (or observed permanent deletion).
     fn caught_up(self) -> Bool {
         self.pc == Idle && match self.dir_entry {
-            None => false,
-            Some(ino) => {
+            None => self.identity == None || self.deleted,
+            Some(ino) => !self.deleted && {
                 let f = self.inodes[ino];
                 let expected_start = match self.first_seen_gen {
-                    None => INITIAL_SINCE,
-                    Some(g0) => if f.gen == g0 { INITIAL_SINCE } else { 1 },
+                    None => self.first_seen_since,
+                    Some(g0) => if f.gen == g0 { self.first_seen_since } else { 1 },
                 };
                 let expected_len = if f.lines >= expected_start { f.lines - expected_start + 1 } else { 0 };
                 self.emitted.len() == expected_len
                     && (expected_len == 0
                         || (self.emitted[0].line == expected_start
                             && all_consistent(self.emitted, 0, f.gen, self.side, expected_start)))
-            }
+            },
         }
     }
 
@@ -485,6 +579,7 @@ model fixed {
     const MAX_INODES = 2;
     const MAX_SIDE = 1;
     const INITIAL_SINCE = 1;
+    const INITIAL_LINES = 0;
     const OPEN_THEN_FSTAT = true;
     const CHECK_IDENTITY = true;
     const CHECK_TRUNCATE = true;
@@ -492,9 +587,14 @@ model fixed {
     const HOLD_PARTIAL = true;
     const RESET_SINCE_ON_REPLACE = true;
     const SIGNAL_RESET = true;
+    const FROM_END = false;
+    const CHECK_DELETED_ON_RECREATE = true;
+    const ALLOW_INODE_RECYCLE = false;
+    const ALLOW_CURSOR_HANDOFF = false;
+    const CHECK_PRIOR_OFFSET = true;
     init = State::init;
     next = State::next;
-    invariants = [State::consistent_prefix];
+    invariants = [State::consistent_prefix, State::deleted_only_after_seen];
     properties = [State::eventually_converges];
     fairness = [weakly_fair(|s: State| s.poll_step())];
     deadlock = false;
@@ -504,6 +604,27 @@ model fixed {
 model fixed_with_since {
     ..fixed;
     const INITIAL_SINCE = 2;
+    expect = ok;
+}
+
+model fixed_from_end {
+    ..fixed;
+    const INITIAL_LINES = 1;
+    const FROM_END = true;
+    expect = ok;
+}
+
+model fixed_deleted_inode_recycle {
+    ..fixed;
+    const MAX_SIDE = 0;
+    const ALLOW_INODE_RECYCLE = true;
+    expect = ok;
+}
+
+model fixed_cursor_handoff {
+    ..fixed;
+    const MAX_SIDE = 0;
+    const ALLOW_CURSOR_HANDOFF = true;
     expect = ok;
 }
 
@@ -547,4 +668,22 @@ model bug_missing_reset_signal {
     ..fixed;
     const SIGNAL_RESET = false;
     expect = invariant(State::consistent_prefix);
+}
+
+model bug_from_end_keep_since_on_replace {
+    ..fixed_from_end;
+    const RESET_SINCE_ON_REPLACE = false;
+    expect = invariant(State::consistent_prefix);
+}
+
+model bug_deleted_inode_recycle {
+    ..fixed_deleted_inode_recycle;
+    const CHECK_DELETED_ON_RECREATE = false;
+    expect = invariant(State::consistent_prefix);
+}
+
+model bug_cursor_no_prior_offset {
+    ..fixed_cursor_handoff;
+    const CHECK_PRIOR_OFFSET = false;
+    expect = property;
 }
