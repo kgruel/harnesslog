@@ -2,8 +2,7 @@
 
 Lines in, addressed records out (:func:`records`), an assembled session tree
 and a ledger that accounts for every line (:func:`assemble`). The edge
-(:mod:`harnesslog.edge`) is the only code that reads files. ``harnesslog`` is a
-working name.
+(:mod:`harnesslog.edge`) is the only code that reads files.
 """
 
 from harnesslog._lift import AdapterParseError, DecodeError
