@@ -6,4 +6,5 @@ build/
 .venv/
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
 .parity-venv/

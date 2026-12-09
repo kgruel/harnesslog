@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-### 0.1.0 (unpublished)
+### 0.1.0
 
 - The eight decoders, the assembler, the record and tree types and the ledger,
   lifted from siftd at commit `692be278`. siftd's 48 non-web goldens pass

@@ -104,10 +104,11 @@ database and WAL companion files whose changes signal new writes.
 
 ## Design
 
-See [DESIGN.md](DESIGN.md) for local invariants, purity boundaries, bundle and
-addressing semantics, assembly placement rules, cache-key specification, live
-tail guarantees, and writing custom harnesses.
+See [DESIGN.md](https://github.com/kgruel/harnesslog/blob/main/DESIGN.md) for
+local invariants, purity boundaries, bundle and addressing semantics, assembly
+placement rules, cache-key specification, live tail guarantees, and writing
+custom harnesses.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/kgruel/harnesslog/blob/main/LICENSE).
