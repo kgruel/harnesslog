@@ -6,6 +6,7 @@ the library reads it, or raises inside ``DecodeError``, and touches nothing else
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import tempfile
@@ -16,7 +17,7 @@ from conftest import BY_NAME
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from harnesslog import DecodeError, assemble, open_file
+from harnesslog import DecodeError, Follower, assemble, open_file
 
 OPENCODE = BY_NAME["opencode"]
 
@@ -85,3 +86,52 @@ def test_a_wal_store_in_a_read_only_directory_raises_a_decode_error(tmp_path):
             assemble(open_file(OPENCODE, db))
     finally:
         db.parent.chmod(0o755)
+
+
+VSCODE = BY_NAME["vscode"]
+ANTIGRAVITY = BY_NAME["antigravity_cli"]
+
+_json = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(max_size=10),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=8), inner, max_size=3),
+    max_leaves=6,
+)
+_workspace_json = st.one_of(
+    st.binary(max_size=40),
+    _json.map(json.dumps).map(str.encode),
+    st.fixed_dictionaries({"folder": _json}).map(json.dumps).map(str.encode),
+)
+
+
+@pytest.mark.xfail(strict=True, reason="NOW-3: a workspace.json of another shape raises AttributeError")
+@_SETTINGS
+@given(_workspace_json)
+def test_any_vscode_workspace_json_decodes_with_a_string_or_no_workspace(data):
+    with tempfile.TemporaryDirectory() as tmp:
+        chat = Path(tmp) / "ws" / "abc" / "chatSessions" / "x.json"
+        chat.parent.mkdir(parents=True)
+        chat.write_text(json.dumps({"version": 3, "sessionId": "x", "creationDate": 1765100000000, "requests": []}))
+        (chat.parent.parent / "workspace.json").write_bytes(data)
+        for conversation in assemble(open_file(VSCODE, chat)).conversations:
+            assert conversation.workspace_path is None or isinstance(conversation.workspace_path, str)
+
+
+_history_line = st.one_of(
+    st.binary(max_size=30),
+    st.fixed_dictionaries({"conversationId": _json | st.just("c1"), "workspace": _json}).map(json.dumps).map(str.encode),
+)
+
+
+@pytest.mark.xfail(strict=True, reason="NOW-3: one bad byte or field in history.jsonl raises for every transcript")
+@_SETTINGS
+@given(st.lists(_history_line, max_size=5))
+def test_any_antigravity_history_gives_a_string_or_no_workspace(lines):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "agroot"
+        step = root / "brain" / "c1" / ".system_generated" / "logs" / "transcript_full.jsonl"
+        step.parent.mkdir(parents=True)
+        step.write_bytes(b'{"step_index": 0}\n')
+        (root / "history.jsonl").write_bytes(b"\n".join(lines))
+        workspace = open_file(ANTIGRAVITY, step).facts["workspace"]
+        assert workspace is None or isinstance(workspace, str)
+        assert Follower(ANTIGRAVITY, step).bundle.facts["workspace"] == workspace
