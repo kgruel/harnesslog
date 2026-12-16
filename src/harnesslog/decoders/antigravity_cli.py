@@ -534,12 +534,17 @@ def _load_history_workspaces(history: bytes) -> dict[str, str]:
 
     history.jsonl is the only place the transcript's workspace lives; it is
     a flat log of every submitted message across all conversations at this
-    root, so the caller's cache reads it once per root.
+    root, so the caller's cache reads it once per root. Every conversation under
+    the root shares it, so a bad byte or field costs one line, not the file
+    (NOW-3): bytes decode with replacement, as the task logs do, and a record
+    whose id or workspace is not a string is skipped.
     """
     workspaces: dict[str, str] = {}
-    for record in load_jsonl_text(decode_text(history)):
+    for record in load_jsonl_text(decode_text(history, errors="replace")):
         conv_id = record.get("conversationId")
         workspace = record.get("workspace")
+        if not isinstance(conv_id, str) or not isinstance(workspace, str):
+            continue
         if conv_id and workspace and conv_id not in workspaces:
             workspaces[conv_id] = workspace
     return workspaces

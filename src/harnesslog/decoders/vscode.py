@@ -713,7 +713,10 @@ def _resolve_workspace(session_path: Path) -> str | None:
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None
 
-    folder = data.get("folder", "")
+    # Valid JSON of another shape names no workspace (NOW-3), as siftd's own reader has it.
+    folder = data.get("folder") if isinstance(data, dict) else None
+    if not isinstance(folder, str):
+        return None
     if folder.startswith("file://"):
         return folder[len("file://"):]
     return folder or None

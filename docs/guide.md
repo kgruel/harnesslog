@@ -247,8 +247,8 @@ bytes, which is what you stored. The patterns cover eight token prefixes. A wide
 
 | Call | Raises |
 |---|---|
-| `open_file` | `ValueError` for a local-time harness without `tz`; `OSError` reading a line source; `UnicodeDecodeError` when an Antigravity root's `history.jsonl` is not UTF-8 (pitfall 7) |
-| `records`, `assemble` | `ValueError` without a required zone; `AssemblyError`, including "no timestamp anywhere" for wholly undated input; `AdapterParseError` from the OpenCode and VS Code readers, including a `sqlite3.Error` (NOW-2). One escapes `DecodeError` today: `AttributeError` (NOW-3) |
+| `open_file` | `ValueError` for a local-time harness without `tz`; `OSError` reading a line source |
+| `records`, `assemble` | `ValueError` without a required zone; `AssemblyError`, including "no timestamp anywhere" for wholly undated input; `AdapterParseError` from the OpenCode and VS Code readers, including a `sqlite3.Error` (NOW-2) |
 | `cache_key` | `NotCacheable` for OpenCode and VS Code; `ValueError` for a missing or unnameable zone |
 | `zone`, `parse_zone` | `ValueError` |
 | `Follower(...)` | `ValueError` for an unfollowable harness, a missing zone, or conflicting attach modes; fact errors as for `open_file` |
@@ -417,13 +417,14 @@ assert assemble(open_file(OPENCODE, odd)).conversations == []  # it read this fi
 assert not Path("c").exists()  # and created nothing before the "#"
 ```
 
-**7. A malformed side store escapes the error hierarchy.** VS Code's decoder
-reads the workspace's `workspace.json` itself and assumes an object with a
-string `folder` (`decoders/vscode.py:702-719`). Valid JSON of another shape
-raises `AttributeError` from `assemble`. Antigravity decodes its root's shared
-`history.jsonl` strictly as UTF-8 (`decoders/antigravity_cli.py:540`). One
-invalid byte there makes `open_file` and `Follower(...)` raise
-`UnicodeDecodeError` for every transcript under that root (NOW-3).
+**7. A malformed side store names no workspace.** VS Code's decoder reads the
+workspace's `workspace.json` itself (`decoders/vscode.py:702-719`), and
+Antigravity's facts read the root's shared `history.jsonl`. In 0.1.0 valid JSON
+of another shape raised `AttributeError` from `assemble`, and one invalid byte
+in `history.jsonl` made `open_file` and `Follower(...)` raise
+`UnicodeDecodeError` for every transcript under the root (NOW-3). Now the
+workspace is `None`, or comes from the lines that still parse. Surface a missing
+workspace yourself if it matters.
 
 ```python runnable
 from harnesslog.decoders.antigravity_cli import HARNESS as ANTIGRAVITY
@@ -431,23 +432,16 @@ from harnesslog.decoders.vscode import HARNESS as VSCODE
 
 chat = Path("ws/abc/chatSessions/x.json")
 chat.parent.mkdir(parents=True)
-chat.write_text(json.dumps({"version": 3, "sessionId": "x", "creationDate": 1765100000000, "requests": []}))
+request = {"requestId": "r1", "timestamp": 1765100000000, "message": {"text": "hi", "parts": []}, "response": []}
+chat.write_text(json.dumps({"version": 3, "sessionId": "x", "creationDate": 1765100000000, "requests": [request]}))
 Path("ws/abc/workspace.json").write_text("[]")
-try:
-    assemble(open_file(VSCODE, chat))
-    raise AssertionError("expected AttributeError")
-except AttributeError:
-    pass
+assert assemble(open_file(VSCODE, chat)).conversations[0].workspace_path is None
 
 step = Path("agroot/brain/c1/.system_generated/logs/transcript_full.jsonl")
 step.parent.mkdir(parents=True)
 step.write_bytes(b'{"step_index": 0}\n')
-Path("agroot/history.jsonl").write_bytes(b'{"conversationId": "c0"}\n\xff\n')
-try:
-    open_file(ANTIGRAVITY, step)
-    raise AssertionError("expected UnicodeDecodeError")
-except UnicodeDecodeError:
-    pass
+Path("agroot/history.jsonl").write_bytes(b'{"conversationId": "c1", "workspace": "/w"}\n\xff\n')
+assert open_file(ANTIGRAVITY, step).facts["workspace"] == "/w"  # the bad line costs one line
 ```
 
 **8. `import harnesslog.records as m` binds the function.** The package exports

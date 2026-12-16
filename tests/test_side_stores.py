@@ -96,6 +96,10 @@ _json = st.recursive(
     lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=8), inner, max_size=3),
     max_leaves=6,
 )
+_VSCODE_SESSION = {
+    "version": 3, "sessionId": "x", "creationDate": 1765100000000,
+    "requests": [{"requestId": "r1", "timestamp": 1765100000000, "message": {"text": "hi", "parts": []}, "response": []}],
+}
 _workspace_json = st.one_of(
     st.binary(max_size=40),
     _json.map(json.dumps).map(str.encode),
@@ -103,17 +107,16 @@ _workspace_json = st.one_of(
 )
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-3: a workspace.json of another shape raises AttributeError")
 @_SETTINGS
 @given(_workspace_json)
 def test_any_vscode_workspace_json_decodes_with_a_string_or_no_workspace(data):
     with tempfile.TemporaryDirectory() as tmp:
         chat = Path(tmp) / "ws" / "abc" / "chatSessions" / "x.json"
         chat.parent.mkdir(parents=True)
-        chat.write_text(json.dumps({"version": 3, "sessionId": "x", "creationDate": 1765100000000, "requests": []}))
+        chat.write_text(json.dumps(_VSCODE_SESSION))
         (chat.parent.parent / "workspace.json").write_bytes(data)
-        for conversation in assemble(open_file(VSCODE, chat)).conversations:
-            assert conversation.workspace_path is None or isinstance(conversation.workspace_path, str)
+        (conversation,) = assemble(open_file(VSCODE, chat)).conversations
+        assert conversation.workspace_path is None or isinstance(conversation.workspace_path, str)
 
 
 _history_line = st.one_of(
@@ -122,7 +125,6 @@ _history_line = st.one_of(
 )
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-3: one bad byte or field in history.jsonl raises for every transcript")
 @_SETTINGS
 @given(st.lists(_history_line, max_size=5))
 def test_any_antigravity_history_gives_a_string_or_no_workspace(lines):

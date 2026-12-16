@@ -78,6 +78,12 @@ SQLite's. Size S.
 
 ### NOW-3. A malformed side store escapes the error hierarchy
 
+**Fixed, unreleased.** VS Code's workspace is `None` unless `workspace.json` is
+an object with a string `folder`. Antigravity decodes `history.jsonl` with
+`errors="replace"` and skips a record whose `conversationId` or `workspace` is
+not a string, which also closed a `TypeError` from a list-valued id that
+Hypothesis found. `tests/test_side_stores.py` draws any bytes or JSON for both.
+
 Two side stores are parsed without guarding their content.
 
 - `decoders/vscode.py:702-719` catches unreadable and invalid JSON in

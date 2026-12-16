@@ -10,8 +10,8 @@ name is listed. Semantics: [DESIGN.md](../DESIGN.md). Task order:
 
 The library's own exceptions derive from `DecodeError`. A bad caller argument (a
 missing or unnameable zone, a bad `Follower` argument) raises `ValueError`.
-Reading the primary file raises `OSError`. Two errors escape those rules:
-`AttributeError` and `UnicodeDecodeError` from a malformed side store (NOW-3).
+Reading the primary file raises `OSError`. A malformed side store names no
+workspace instead of raising (NOW-3).
 
 | Stage | Names |
 |---|---|
@@ -97,7 +97,7 @@ A record's address. `unit` is a decode-order ordinal and shifts when an earlier 
 
 Reads the source's bytes, its declared side inputs and its facts. `tz` is kept only for a local-time harness; `identity_path` defaults to `str(path.resolve())` for one. For a `lines=False` harness it reads nothing and returns `Bundle(harness, path)`.
 
-Raises `ValueError` for a local-time harness without `tz`; `OSError` from reading the primary file. Missing side files become `None`. Antigravity's fact readers return an empty value on `sqlite3.Error` (`decoders/antigravity_cli.py:563-564,708-709`), which includes a WAL-mode store in a directory it cannot write (NOW-2). They propagate `OSError` from a `history.jsonl` that exists but cannot be read (`:589-592`), and `UnicodeDecodeError` from one that is not UTF-8 (`:540`; NOW-3).
+Raises `ValueError` for a local-time harness without `tz`; `OSError` from reading the primary file. Missing side files become `None`. Antigravity's fact readers return an empty value on `sqlite3.Error` (`decoders/antigravity_cli.py:563-564,708-709`), which includes a WAL-mode store in a directory it cannot write (NOW-2). They propagate `OSError` from a `history.jsonl` that exists but cannot be read (`:589-592`). Invalid bytes and non-string fields in it cost their line (NOW-3).
 
 ### `read_side`
 
@@ -148,7 +148,7 @@ Guarantee: every unit yields at least one record; a `Malformed` unit, and a unit
 
 `assemble(bundle) -> Assembly` (`assembly.py:900-927`). Reads, decodes and places every record, then fills `ledger.units`, `ledger.lines`, `ledger.inputs` and `Assembly.key`.
 
-Raises `ValueError` (missing zone); `AssemblyError` for a decoder that returns a non-record, events without any `Session` or default, a conversation with no timestamp, a duplicate model in a session-usage snapshot, or an unbalanced ledger (`assembly.py:378,384,422,432,497`); `AdapterParseError` from the OpenCode and VS Code readers, including any `sqlite3.Error` OpenCode's reader meets (NOW-2). Escapes today: `AttributeError` (NOW-3).
+Raises `ValueError` (missing zone); `AssemblyError` for a decoder that returns a non-record, events without any `Session` or default, a conversation with no timestamp, a duplicate model in a session-usage snapshot, or an unbalanced ledger (`assembly.py:378,384,422,432,497`); `AdapterParseError` from the OpenCode and VS Code readers, including any `sqlite3.Error` OpenCode's reader meets (NOW-2).
 
 Guarantees: `ledger.records == ledger.disposed`; the line kinds other than `held` sum to `len(bundle.lines)` (`tests/test_properties.py:187-188`). `started_at`/`ended_at` default to the string `min`/`max` of event times (`assembly.py:441-442`; NOW-7).
 
