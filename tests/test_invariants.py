@@ -9,6 +9,8 @@ from collections import Counter
 
 import pytest
 from conftest import BY_NAME, GOLDEN_DIR, ROOT, golden_bundle, golden_cases
+from hypothesis import given
+from hypothesis import strategies as st
 
 from harnesslog import Bundle, decode_units, records
 from harnesslog.lines import split_lines
@@ -126,6 +128,49 @@ def golden_digest(name: str) -> str:
 @pytest.mark.parametrize("name", sorted(BY_NAME))
 def test_version_pinning(name):
     assert (BY_NAME[name].version, golden_digest(name)) == PINS[name]
+
+
+Pins = dict[str, tuple[int, str]]
+
+
+def stale_pins(released: Pins, current: Pins) -> list[str]:
+    """The formats whose pin moved since ``released`` without a version bump.
+
+    Today the pin compares within one checkout only, so nothing is ever stale.
+    """
+    return []
+
+
+_digests = st.text("0123456789abcdef", min_size=4, max_size=4)
+_pins = st.dictionaries(st.sampled_from(sorted(PINS)), st.tuples(st.integers(1, 5), _digests), min_size=1)
+
+
+@pytest.mark.xfail(strict=True, reason="NOW-5: a digest can change without a version bump")
+@given(_pins, st.data())
+def test_a_golden_change_without_a_version_bump_is_stale(released, data):
+    name = data.draw(st.sampled_from(sorted(released)))
+    version, digest = released[name]
+    moved = data.draw(_digests.filter(lambda d: d != digest))
+    assert stale_pins(released, {**released, name: (version, moved)}) == [name]
+
+
+@pytest.mark.xfail(strict=True, reason="NOW-5: a version can go down")
+@given(_pins, st.data())
+def test_a_version_that_goes_down_is_stale(released, data):
+    name = data.draw(st.sampled_from(sorted(released)))
+    version, digest = released[name]
+    lower = data.draw(st.integers(0, version - 1))
+    assert stale_pins(released, {**released, name: (lower, digest)}) == [name]
+
+
+@given(_pins, st.data())
+def test_an_unchanged_digest_or_a_higher_version_is_not_stale(released, data):
+    current = {
+        name: (version + data.draw(st.integers(0, 2)), digest)
+        if data.draw(st.booleans()) else (version + data.draw(st.integers(1, 2)), data.draw(_digests))
+        for name, (version, digest) in released.items()
+    }
+    assert stale_pins(released, current) == []
 
 
 TIME_FIELDS = ("at", "started_at", "ended_at", "completed_at", "timestamp")
