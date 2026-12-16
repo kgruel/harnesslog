@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from harnesslog import DecodeError, Follower, assemble, open_file
+from harnesslog._lift import open_external_db
 
 OPENCODE = BY_NAME["opencode"]
 
@@ -54,9 +56,12 @@ def test_an_opencode_store_reads_under_any_directory_name_and_creates_no_file(na
         _opencode_db(db)
         before = _files(root)
         assert assemble(open_file(OPENCODE, db)).conversations == []
+        with closing(open_external_db(db)) as conn, pytest.raises(sqlite3.OperationalError, match="readonly"):
+            conn.execute("CREATE TABLE t (x)")
         renamed = db.with_name("store.sqlite")
         os.replace(db, renamed)
         assert OPENCODE.claims(renamed)
+        assert not OPENCODE.claims(db.with_name("missing.sqlite"))  # read-only: opening it creates nothing
         assert _files(root) == (before - {db.relative_to(root)}) | {renamed.relative_to(root)}
 
 
