@@ -328,11 +328,12 @@ remove at most about 20 of its lines.
 Each has a runnable sample or cites where it was confirmed.
 
 **1. `claims` is not a classifier.** Claude Code claims every `.jsonl` outside
-the other harnesses' layouts (`decoders/claude_code.py:270-286`), and Codex CLI
+the other harnesses' layouts (`decoders/claude_code.py:270-295`), and Codex CLI
 any `.jsonl` with a `sessions` path component outside Pi's. Each harness's own
 layout has one claimant, which `tests/test_claims.py` pins over every default
-root; 0.1.0 also let Claude Code claim Antigravity and VS Code sessions, and Codex
-claim Pi's (NOW-4). A `.jsonl` in no known layout still has claimants. Route by
+root, with `$COPILOT_HOME` set and unset; 0.1.0 also let Claude Code claim
+Antigravity, VS Code and relocated Copilot CLI sessions, and Codex claim Pi's
+(NOW-4). A `.jsonl` in no known layout still has claimants. Route by
 the root you discovered from, not by the first in `HARNESSES`.
 
 ```python runnable

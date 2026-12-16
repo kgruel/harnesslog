@@ -89,10 +89,7 @@ def test_every_harness_has_layouts():
     assert set(LAYOUTS) == set(BY_NAME)
 
 
-_CLAUDE_CLAIMS_COPILOT_HOME = pytest.mark.xfail(strict=True, reason="Claude Code claims $COPILOT_HOME/session-state")
-
-
-@pytest.mark.parametrize("copilot_home", [None, pytest.param(COPILOT_HOMES[1], marks=_CLAUDE_CLAIMS_COPILOT_HOME)])
+@pytest.mark.parametrize("copilot_home", COPILOT_HOMES)
 def test_each_default_layout_is_claimed_by_its_harness_alone(copilot_home):
     misclaimed = {}
     with _copilot_home(copilot_home):
@@ -105,7 +102,6 @@ def test_each_default_layout_is_claimed_by_its_harness_alone(copilot_home):
 _segment = st.sampled_from(["data", "mnt", "backup", "u", "Kyle Home", "x#y", "-proj"])
 
 
-@_CLAUDE_CLAIMS_COPILOT_HOME
 @given(st.lists(_segment, min_size=1, max_size=3), st.sampled_from(sorted(LAYOUTS)), st.sampled_from(COPILOT_HOMES), st.data())
 def test_a_layout_under_a_relocated_root_is_claimed_by_its_harness_alone(prefix, name, copilot_home, data):
     """A copy of a default root elsewhere (a backup, another mount) keeps its one claimant."""

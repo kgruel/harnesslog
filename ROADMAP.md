@@ -114,9 +114,12 @@ fails to parse, so one bad line costs one line. Size XS. NEXT-1 later moves
 `emptyWindowChatSessions` and `brain/.../.system_generated` paths. The ratchet
 (`tests/test_claims.py`) found a third overlap: Codex CLI claimed Pi sessions,
 because `sessions` is a component of `.pi/agent/sessions`, and Codex precedes Pi
-in `HARNESSES`. Codex now rejects that layout. The ratchet covers every default
-root times each harness's layouts, plus the same roots relocated under other
-prefixes; `OVERLAPS` is empty and shrink-only.
+in `HARNESSES`. Codex now rejects that layout. Claude Code also claimed Copilot
+CLI's `$COPILOT_HOME/session-state/<id>/events.jsonl` when `$COPILOT_HOME` holds
+no `.copilot` component; it now rejects that layout too. The ratchet covers every
+default root times each harness's layouts, with `$COPILOT_HOME` set and unset,
+plus the same roots relocated under other prefixes; `OVERLAPS` is empty and
+shrink-only.
 
 `decoders/claude_code.py:270-286` rejects other harnesses' locations by path
 marker, and names three: Codex CLI, Pi and Copilot CLI. Antigravity transcripts

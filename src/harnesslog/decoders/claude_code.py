@@ -288,6 +288,9 @@ def can_handle(path: Path) -> bool:
         return False
     if "brain" in parts and ".system_generated" in parts:
         return False
+    # Copilot CLI's <session-state>/<id>/events.jsonl, also under $COPILOT_HOME, which need not hold ".copilot".
+    if path.name == "events.jsonl" and path.parent.parent.name == "session-state":
+        return False
     # Accept .jsonl files that aren't under other adapters
     return True
 

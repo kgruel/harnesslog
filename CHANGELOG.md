@@ -19,8 +19,9 @@
   `folder`, and an Antigravity `history.jsonl` with invalid UTF-8 or non-string
   `conversationId`/`workspace` fields, give no workspace from that line instead
   of raising `AttributeError`, `UnicodeDecodeError` or `TypeError` (NOW-3).
-- Fixed: Claude Code no longer claims Antigravity transcripts or VS Code JSONL
-  sessions, and Codex CLI no longer claims Pi sessions. `tests/test_claims.py`
+- Fixed: Claude Code no longer claims Antigravity transcripts, VS Code JSONL
+  sessions or Copilot CLI sessions under a `$COPILOT_HOME` without `.copilot`,
+  and Codex CLI no longer claims Pi sessions. `tests/test_claims.py`
   pins one claimant per harness layout over every default root (NOW-4).
 - `tests/test_invariants.py` compares the version pins with those at the last
   release tag: a changed golden digest needs a greater `Harness.version`, and a
