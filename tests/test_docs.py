@@ -12,6 +12,7 @@ or new Markdown file names an absolute home-directory or scratchpad path.
 import importlib
 import re
 import subprocess
+import sys
 
 import pytest
 from conftest import ROOT
@@ -94,3 +95,12 @@ def test_no_markdown_file_names_a_local_path():
     texts = {p: (ROOT / p).read_text(encoding="utf-8") for p in listed if (ROOT / p).is_file()}
     found = {p: m.group() for p, text in texts.items() if (m := LOCAL_PATH.search(text))}
     assert not found, f"absolute home-directory or scratchpad path in Markdown: {found}"
+
+
+@pytest.mark.xfail(strict=True, reason="git ls-files raises CalledProcessError outside a git checkout")
+def test_the_local_path_check_skips_outside_a_git_checkout(tmp_path, monkeypatch):
+    """An unpacked sdist ships this file and the Markdown but no .git."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    with pytest.raises(pytest.skip.Exception):
+        test_no_markdown_file_names_a_local_path()
