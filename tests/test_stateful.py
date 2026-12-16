@@ -542,7 +542,8 @@ class FollowerStateMachine(RuleBasedStateMachine):
         self.follower = hl.Follower(CLAUDE, self.path, cursor=cur)
         assert self.follower.cursor == cur and not self.follower.deleted
         self.emitted.clear()
-        self.effective_since = cur.next_line
+        # A replacement or truncation the cursor has not seen resets the resumed follower: every line is new.
+        self.effective_since = 1 if self.expect_file_reset else cur.next_line
         if self.path.exists():
             self.last_polled_side = hl.open_file(CLAUDE, self.path).side
 
