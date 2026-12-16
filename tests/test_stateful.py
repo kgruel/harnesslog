@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,9 @@ TS0 = "2026-01-01T00:00:00Z"
 DEFAULT_SESSION = R.Session(external_id="t::default", started_at=TS0, workspace_path="/def", branch="main", attributes={"d": "1"})
 KEYS = st.sampled_from([None, "k1", "k2", "k3"])
 CALL_IDS = st.sampled_from([None, "c1", "c2", "c1:2"])
-TIMES = st.sampled_from([None, "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", "2026-01-01T00:00:05Z", "2026-01-01T00:00:09Z"])
+# "+02:00" sorts after the "Z" times as a string and names the earliest instant (NOW-7).
+TIMES = st.sampled_from([None, "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", "2026-01-01T00:00:05Z", "2026-01-01T00:00:09Z",
+                        "2026-01-01T02:00:00+02:00"])
 ATTRS = st.dictionaries(st.sampled_from(["a", "b"]), st.sampled_from(["1", "2"]), max_size=2)
 USAGES = st.one_of(
     st.none(),
@@ -352,9 +355,21 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
         fb = f_start or f_end
         assert fb is not None and all(e.timestamp == fb for e in [*conv.prompts, *resps])
         bounds = [fb]
-    assert conv.started_at == (f_start or min(bounds))
-    assert conv.ended_at == (f_end or (max(bounds) if f_infer else None))
+    earliest, latest = _model_bounds(bounds)
+    assert conv.started_at == (f_start or earliest)
+    assert conv.ended_at == (f_end or (latest if f_infer else None))
     return synth, 0
+
+
+def _model_bounds(times: list[str]) -> tuple[str, str]:
+    """Earliest and latest by instant, as written; strings with no readable instant only when none has one."""
+    readable = []
+    for text in times:
+        try:
+            readable.append((datetime.fromisoformat(text).astimezone(UTC), text))
+        except (ValueError, OverflowError):
+            pass
+    return (min(readable)[1], max(readable)[1]) if readable else (min(times), max(times))
 
 
 class AssemblerStateMachine(RuleBasedStateMachine):

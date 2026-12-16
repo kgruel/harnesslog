@@ -150,7 +150,7 @@ Guarantee: every unit yields at least one record; a `Malformed` unit, and a unit
 
 Raises `ValueError` (missing zone); `AssemblyError` for a decoder that returns a non-record, events without any `Session` or default, a conversation with no timestamp, a duplicate model in a session-usage snapshot, or an unbalanced ledger (`assembly.py:378,384,422,432,497`); `AdapterParseError` from the OpenCode and VS Code readers, including any `sqlite3.Error` OpenCode's reader meets (NOW-2).
 
-Guarantees: `ledger.records == ledger.disposed`; the line kinds other than `held` sum to `len(bundle.lines)` (`tests/test_properties.py:187-188`). `started_at`/`ended_at` default to the string `min`/`max` of event times (`assembly.py:441-442`; NOW-7).
+Guarantees: `ledger.records == ledger.disposed`; the line kinds other than `held` sum to `len(bundle.lines)` (`tests/test_properties.py:187-188`). `started_at`/`ended_at` default to the event times naming the earliest and latest instants, as written; a time with no readable instant counts only when none has one (NOW-7).
 
 ### `Assembler`
 

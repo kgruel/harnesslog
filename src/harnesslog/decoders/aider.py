@@ -337,7 +337,7 @@ def key(path: PurePath) -> None:
 HARNESS = Harness(
     name=NAME,
     info=HarnessInfo(name=NAME, source=HARNESS_SOURCE, log_format=HARNESS_LOG_FORMAT, display_name=HARNESS_DISPLAY_NAME),
-    version=1,
+    version=2,
     roots=tuple(DEFAULT_LOCATIONS),
     read=read,
     decoder=decoder,

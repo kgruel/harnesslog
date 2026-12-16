@@ -182,6 +182,13 @@ decoders, the DESIGN custom-harness example and `docs/api.md`. Undecided. Size S
 
 ### NOW-7. Conversation bounds are ordered as strings
 
+**Fixed, unreleased.** `assembly._bounds` chooses by instant (`_lift.to_utc`)
+and keeps the chosen string; equal instants go to the smaller and larger string,
+and a string with no readable instant counts only when none has one. Every
+`Harness.version` is now 2. A property in `tests/test_properties.py` and the
+assembler state machine, which now mixes a `+02:00` time into its `Z` times,
+check it.
+
 `started_at` and `ended_at` default to `min(times)` and `max(times)` of the
 source's timestamp strings (`assembly.py:441-442`).
 

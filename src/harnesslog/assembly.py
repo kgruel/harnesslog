@@ -434,12 +434,13 @@ class Assembler:
                 if event is not None and not isinstance(event, ToolCall):
                     event.timestamp = fallback
             times = [fallback]
+        earliest, latest = _bounds(times)
         self.conversations.append(
             Conversation(
                 external_id=external_id,
                 harness=self.harness,
-                started_at=started_at or min(times),
-                ended_at=ended_at or (max(times) if infer_end else None),
+                started_at=started_at or earliest,
+                ended_at=ended_at or (latest if infer_end else None),
                 prompts=build.prompts,
                 preamble=build.preamble,
                 session_usage=build.session_usage,
@@ -775,6 +776,24 @@ def _add_usage(a: Usage | None, b: Usage) -> Usage:
         return None if x is None and y is None else (x or 0) + (y or 0)
 
     return Usage(input_tokens=add(a.input_tokens, b.input_tokens), output_tokens=add(a.output_tokens, b.output_tokens))
+
+
+def _bounds(times: list[str]) -> tuple[str, str]:
+    """The earliest and latest of ``times`` by instant, each as the source wrote it (NOW-7).
+
+    Equal instants go to the smaller and the larger string, so the choice does not
+    depend on arrival order. A string no instant can be read from counts only
+    when none can, and then the order is the strings'.
+    """
+    keyed = []
+    for text in times:
+        try:
+            keyed.append((to_utc(text), text))
+        except (TypeError, ValueError, OverflowError):  # OverflowError: year 9999 west of UTC
+            continue
+    if not keyed:
+        return min(times), max(times)
+    return min(keyed)[1], max(keyed)[1]
 
 
 def _fill_timestamps(timeline: list[tuple[Prompt | Response | ToolCall | None, str | None]]) -> list[str]:

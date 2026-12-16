@@ -285,7 +285,7 @@ decoded output changes, because cache keys trust it.
 | Cache keys | The key changes with every input it names and ignores the held tail. That equal keys mean equal conversations is DESIGN's claim, untested as an implication | Store the key with your output. Re-decode on mismatch. Do not serve a cached `lines["held"]` (pitfall 3) |
 | Versions | `Harness.version` and `IR_VERSION` enter the key. Golden digests are pinned per format, and a golden change since the last release needs a version bump (NOW-5) | Do not assume a bump for output the goldens do not reach |
 | Live tail | Open-then-`fstat` identity. Reset on replace, truncate, side-input or fact change. Live equals snapshot except `finish()` records and Antigravity steps out of order across polls | Own the loop, act on `reset`, persist the `Cursor`, handle `deleted` |
-| Time | Records keep the source's timestamp strings for the five ISO formats. Aider's local times arrive as UTC with the bundle's zone, OpenCode and VS Code epoch milliseconds as UTC ISO 8601, and the assembler writes a tool call's `completed_at` as UTC | Convert to instants. Conversation bounds are string-ordered (pitfall 10) |
+| Time | Records keep the source's timestamp strings for the five ISO formats. Aider's local times arrive as UTC with the bundle's zone, OpenCode and VS Code epoch milliseconds as UTC ISO 8601, and the assembler writes a tool call's `completed_at` as UTC | Convert to instants. Conversation bounds are chosen by instant but keep the source's offset (pitfall 10) |
 | Shared stores | `SideCache` revalidates on `(inode, size, mtime_ns)` of a file and its companions | Decide its lifetime. One per thread |
 
 ## Integration seams in two consumers
@@ -477,10 +477,12 @@ resolved = open_file(AIDER, history, tz=ny)  # identity_path is the resolved abs
 assert assemble(as_given).conversations[0].external_id != assemble(resolved).conversations[0].external_id
 ```
 
-**10. Conversation bounds are string-ordered.** `started_at` and `ended_at`
-default to the `min` and `max` of the source's timestamp strings. A source that mixes offsets or precision gets bounds
-that are not the earliest and latest instants. Whether real logs do this is
-unmeasured (NOW-7).
+**10. Conversation bounds keep the source's spelling.** `started_at` and
+`ended_at` default to the event timestamps naming the earliest and latest
+instants, each as the source wrote it, offset included. 0.1.0 took the string
+`min` and `max`, which differ when a source mixes offsets or precision (NOW-7;
+whether real logs do is unmeasured). Convert before you compare bounds across
+conversations.
 
 ```python runnable
 mixed = Bundle.of(CLAUDE, "projects/p/s2.jsonl",
@@ -489,7 +491,7 @@ mixed = Bundle.of(CLAUDE, "projects/p/s2.jsonl",
                   + line(type="user", sessionId="s2", uuid="m2", timestamp="2026-12-07T09:00:00Z",
                          message={"role": "user", "content": "second"}))
 bounds = assemble(mixed).conversations[0]
-assert (bounds.started_at, bounds.ended_at) == ("2026-12-07T09:00:00Z", "2026-12-07T10:00:00+02:00")
+assert (bounds.started_at, bounds.ended_at) == ("2026-12-07T10:00:00+02:00", "2026-12-07T09:00:00Z")
 ```
 
 ## Testing an integration

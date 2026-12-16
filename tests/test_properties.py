@@ -409,7 +409,6 @@ def _stamp(instant, offset: int, spelling: str, z: bool) -> str:
     return text.replace("+00:00", "Z") if z and offset == 0 else text
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-7: conversation bounds are ordered as strings")
 @_FAST
 @given(_INSTANT, st.lists(st.tuples(_NEAR, _OFFSET, _SPELLING, st.booleans()), min_size=1, max_size=5))
 def test_conversation_bounds_are_the_earliest_and_latest_instants(base, stamps):

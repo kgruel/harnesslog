@@ -60,9 +60,9 @@ the SQLite URI, so `#`, `?` and `%` in it name that path (NOW-1).
   ISO 8601. The assembler writes a tool call's `completed_at` attribute in UTC.
   A format that writes local wall time (`Harness.local_time=True`, i.e. Aider)
   needs an explicit timezone (`tz`). Nothing reads the host's zone. A
-  conversation's default `started_at` and `ended_at` are the minimum and maximum
-  of its event timestamps compared as strings. That is chronological only when
-  they share an offset and precision (NOW-7).
+  conversation's default `started_at` and `ended_at` are the event timestamps
+  naming its earliest and latest instants, kept as the source wrote them. A
+  timestamp with no readable instant counts only when none has one (NOW-7).
 - **The session key comes from the path**, before a byte is read
   (`Harness.key`). Content-stated conversation ids are preserved as each
   conversation's `external_id` (`<harness>::<session>`, or
@@ -165,7 +165,7 @@ against three values:
 
 - `IR_VERSION` (currently `1`): bumped when the record or tree types change in
   shape or meaning.
-- `Harness.version` (currently `1` per format): bumped when a format's decoded
+- `Harness.version` (currently `2` per format): bumped when a format's decoded
   output changes. `tests/test_invariants.py` pins each format's
   `(version, golden digest)` pair, so a change to golden output fails until the
   pin is edited. It also compares the pins with those at the last release tag:
