@@ -29,9 +29,10 @@ TS0 = "2026-01-01T00:00:00Z"
 DEFAULT_SESSION = R.Session(external_id="t::default", started_at=TS0, workspace_path="/def", branch="main", attributes={"d": "1"})
 KEYS = st.sampled_from([None, "k1", "k2", "k3"])
 CALL_IDS = st.sampled_from([None, "c1", "c2", "c1:2"])
-# "+02:00" sorts after the "Z" times as a string and names the earliest instant (NOW-7).
+# "+02:00" sorts after the "Z" times as a string and names the earliest instant (NOW-7). "05.000Z"
+# names 05Z's instant (a tie, broken by string); the naive time is UTC with no designator.
 TIMES = st.sampled_from([None, "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", "2026-01-01T00:00:05Z", "2026-01-01T00:00:09Z",
-                        "2026-01-01T02:00:00+02:00"])
+                        "2026-01-01T02:00:00+02:00", "2026-01-01T00:00:05.000Z", "2026-01-01T00:00:07"])
 ATTRS = st.dictionaries(st.sampled_from(["a", "b"]), st.sampled_from(["1", "2"]), max_size=2)
 USAGES = st.one_of(
     st.none(),
@@ -362,11 +363,15 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
 
 
 def _model_bounds(times: list[str]) -> tuple[str, str]:
-    """Earliest and latest by instant, as written; strings with no readable instant only when none has one."""
+    """Earliest and latest by instant, as written; strings with no readable instant only when none has one.
+
+    A naive time is UTC with no designator, as ``to_utc`` reads it, not the host's wall clock.
+    """
     readable = []
     for text in times:
         try:
-            readable.append((datetime.fromisoformat(text).astimezone(UTC), text))
+            parsed = datetime.fromisoformat(text)
+            readable.append((parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC), text))
         except (ValueError, OverflowError):
             pass
     return (min(readable)[1], max(readable)[1]) if readable else (min(times), max(times))

@@ -401,7 +401,8 @@ def test_lift_parse_block_and_load_jsonl_text(s: str, lines: list[str]) -> None:
 _INSTANT = st.datetimes(min_value=datetime(2026, 1, 1), max_value=datetime(2027, 1, 1), timezones=st.just(UTC))
 _OFFSET = st.sampled_from([0, 60, -300, 330, 840, -720])  # minutes east of UTC
 _SPELLING = st.sampled_from(["seconds", "milliseconds", "microseconds"])
-_NEAR = st.timedeltas(min_value=timedelta(0), max_value=timedelta(hours=16))  # within one conversation
+# Within one conversation; zero often, so one instant is spelled several ways.
+_NEAR = st.just(timedelta(0)) | st.timedeltas(min_value=timedelta(0), max_value=timedelta(hours=16))
 
 
 def _stamp(instant, offset: int, spelling: str, z: bool) -> str:
@@ -414,13 +415,21 @@ def _stamp(instant, offset: int, spelling: str, z: bool) -> str:
 def test_conversation_bounds_are_the_earliest_and_latest_instants(base, stamps):
     """started_at and ended_at are the source strings naming the earliest and latest instants (NOW-7)."""
     texts = [_stamp(base + near, offset, spelling, z) for near, offset, spelling, z in stamps]
-    data = b"".join(
-        (json.dumps({"type": "user", "sessionId": "s1", "uuid": f"u{i}", "timestamp": text,
-                     "message": {"role": "user", "content": f"m{i}"}}) + "\n").encode()
-        for i, text in enumerate(texts)
-    )
-    (conversation,) = hl.assemble(hl.Bundle.of(CLAUDE, "projects/p/s1.jsonl", data)).conversations
-    assert conversation.started_at in texts and conversation.ended_at in texts
+
+    def bounds(order: list[str]) -> tuple[str | None, str | None]:
+        data = b"".join(
+            (json.dumps({"type": "user", "sessionId": "s1", "uuid": f"u{i}", "timestamp": text,
+                         "message": {"role": "user", "content": f"m{i}"}}) + "\n").encode()
+            for i, text in enumerate(order)
+        )
+        (conversation,) = hl.assemble(hl.Bundle.of(CLAUDE, "projects/p/s1.jsonl", data)).conversations
+        return conversation.started_at, conversation.ended_at
+
+    started_at, ended_at = bounds(texts)
+    assert started_at in texts and ended_at in texts
     instants = [to_utc(text) for text in texts]  # as written: a coarser spelling truncates
-    assert to_utc(conversation.started_at) == min(instants)
-    assert to_utc(conversation.ended_at) == max(instants)
+    assert to_utc(started_at) == min(instants)
+    assert to_utc(ended_at) == max(instants)
+    # Equal instants go to the smaller and the larger string, whatever the arrival order.
+    assert (started_at, ended_at) == (min(zip(instants, texts))[1], max(zip(instants, texts))[1])
+    assert bounds(texts[::-1]) == (started_at, ended_at)
