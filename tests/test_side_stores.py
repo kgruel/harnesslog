@@ -118,23 +118,33 @@ def test_any_vscode_workspace_json_decodes_with_a_string_or_no_workspace(data):
         assert conversation.workspace_path is None or isinstance(conversation.workspace_path, str)
 
 
+#: (line, the record it encodes or None). 30 bytes cannot spell a record, so a binary line is never one.
 _history_line = st.one_of(
-    st.binary(max_size=30),
-    st.fixed_dictionaries({"conversationId": _json | st.just("c1"), "workspace": _json}).map(json.dumps).map(str.encode),
+    st.binary(max_size=30).map(lambda raw: (raw, None)),
+    st.fixed_dictionaries({"conversationId": _json | st.just("c1"), "workspace": _json}).map(
+        lambda record: (json.dumps(record).encode(), record)
+    ),
 )
 
 
 @_SETTINGS
 @given(st.lists(_history_line, max_size=5))
-def test_any_antigravity_history_gives_a_string_or_no_workspace(lines):
+def test_any_antigravity_history_costs_only_its_bad_lines(lines):
+    """history.jsonl is shared by the root: c1's first good line names its workspace, whatever precedes it (NOW-3)."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "agroot"
         step = root / "brain" / "c1" / ".system_generated" / "logs" / "transcript_full.jsonl"
         step.parent.mkdir(parents=True)
         step.write_bytes(b'{"step_index": 0}\n')
-        (root / "history.jsonl").write_bytes(b"\n".join(lines))
+        last = {"conversationId": "c1", "workspace": "/w"}
+        raw = [line for line, _ in lines] + [json.dumps(last).encode()]
+        (root / "history.jsonl").write_bytes(b"\n".join(raw))
+        good = [
+            record["workspace"] for _, record in lines
+            if record and record["conversationId"] == "c1" and isinstance(record["workspace"], str) and record["workspace"]
+        ]
         workspace = open_file(ANTIGRAVITY, step).facts["workspace"]
-        assert workspace is None or isinstance(workspace, str)
+        assert workspace == [*good, "/w"][0]
         assert Follower(ANTIGRAVITY, step).bundle.facts["workspace"] == workspace
 
 
