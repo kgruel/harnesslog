@@ -28,6 +28,31 @@ jobs:
       - name: Install Python 3.12
         run: uv python install 3.12
 
+      # With skip-existing, a tag pushed without a version bump would build the
+      # old version, skip the upload and report success. Fail instead.
+      - name: Check the tag names the project version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          uv run --no-project --python 3.12 python - <<'PY'
+          import os
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          init = re.search(r'^__version__ = "([^"]+)"$', Path("src/harnesslog/__init__.py").read_text(), re.M)
+          errors = []
+          if os.environ["REF_NAME"] != f"v{version}":
+              errors.append(f"ref {os.environ['REF_NAME']!r} is not the tag v{version} (pyproject.toml)")
+          if init is None or init.group(1) != version:
+              errors.append(f"harnesslog.__version__ is not {version!r} (pyproject.toml)")
+          for error in errors:
+              print(f"::error::{error}")
+          sys.exit(1 if errors else 0)
+          PY
+
       - name: Build distributions
         run: uv build
 

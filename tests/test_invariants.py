@@ -132,6 +132,15 @@ def test_version_pinning(name):
     assert (BY_NAME[name].version, golden_digest(name)) == PINS[name]
 
 
+def test_the_package_version_is_the_project_version():
+    """publish.yml checks both against the tag; this keeps them equal between releases."""
+    import tomllib
+
+    import harnesslog
+
+    assert harnesslog.__version__ == tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+
+
 Pins = dict[str, tuple[int, str]]
 
 
