@@ -43,6 +43,12 @@ with a regression test over `#`, `?`, `%` and a space. Size XS.
 
 ### NOW-2. Reading a WAL-mode SQLite store writes beside it, and fails or drops facts where it cannot
 
+**Partly fixed, unreleased.** The `_lift.py` docstring now says SQLite creates
+the companions. OpenCode's reader wraps every `sqlite3.Error` as
+`AdapterParseError` naming the path (`tests/test_side_stores.py`: arbitrary
+bytes as `opencode.db`, and a WAL-mode database in a mode-0555 directory). Open:
+the Antigravity case, which waits on the undecided choice below.
+
 `mode=ro` on a WAL-mode database makes SQLite create the `-wal` and `-shm` files
 when they are absent, and they stay after the connection closes. The docstring at
 `_lift.py:76-78` says the opposite ("ensure no WAL/SHM files are created").

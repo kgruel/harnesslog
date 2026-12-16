@@ -63,7 +63,6 @@ _SQLITE_HEADER = b"SQLite format 3\x00"
 _not_quite_sqlite = st.one_of(st.binary(max_size=200), st.binary(max_size=200).map(_SQLITE_HEADER.__add__))
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-2: sqlite3.Error escapes OpenCode's reader outside DecodeError")
 @_SETTINGS
 @given(_not_quite_sqlite)
 def test_an_opencode_store_that_is_not_a_database_raises_a_decode_error(data):
@@ -76,7 +75,6 @@ def test_an_opencode_store_that_is_not_a_database_raises_a_decode_error(data):
             pass
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-2: a read-only directory raises sqlite3.OperationalError")
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a directory this user cannot write")
 def test_a_wal_store_in_a_read_only_directory_raises_a_decode_error(tmp_path):
     db = tmp_path / "ro" / "opencode.db"

@@ -248,7 +248,7 @@ bytes, which is what you stored. The patterns cover eight token prefixes. A wide
 | Call | Raises |
 |---|---|
 | `open_file` | `ValueError` for a local-time harness without `tz`; `OSError` reading a line source; `UnicodeDecodeError` when an Antigravity root's `history.jsonl` is not UTF-8 (pitfall 7) |
-| `records`, `assemble` | `ValueError` without a required zone; `AssemblyError`, including "no timestamp anywhere" for wholly undated input; `AdapterParseError` from the OpenCode and VS Code readers. Two escape `DecodeError` today: `sqlite3.OperationalError` (NOW-2) and `AttributeError` (NOW-3) |
+| `records`, `assemble` | `ValueError` without a required zone; `AssemblyError`, including "no timestamp anywhere" for wholly undated input; `AdapterParseError` from the OpenCode and VS Code readers, including a `sqlite3.Error` (NOW-2). One escapes `DecodeError` today: `AttributeError` (NOW-3) |
 | `cache_key` | `NotCacheable` for OpenCode and VS Code; `ValueError` for a missing or unnameable zone |
 | `zone`, `parse_zone` | `ValueError` |
 | `Follower(...)` | `ValueError` for an unfollowable harness, a missing zone, or conflicting attach modes; fact errors as for `open_file` |
@@ -386,12 +386,11 @@ and leaves them. `OPENCODE.claims` does the same to any WAL-mode SQLite file not
 named `opencode.db`. The sample runs it, and reads a database whose directory
 name has a `#`, which 0.1.0 cut short and created (NOW-1).
 
-In a directory that is not writable, OpenCode's read raises
-`sqlite3.OperationalError: attempt to write a readonly database` from
-`decoders/opencode.py:159`, outside `DecodeError`. Antigravity's `workspace` fact
-becomes `None` without an error (NOW-2). A mode-0555 directory reproduced both.
-It is not a runnable sample, because root can write one. Read a copy in a
-writable directory with a plain name, as siftd's rebuild does for OpenCode.
+In a directory that is not writable, OpenCode's read raises `AdapterParseError`
+naming the path ("attempt to write a readonly database"). Antigravity's
+`workspace` fact becomes `None` without an error (NOW-2). A mode-0555 directory
+reproduced both. It is not a runnable sample, because root can write one. Read a
+copy in a writable directory, as siftd's rebuild does for OpenCode.
 
 ```python runnable
 import sqlite3

@@ -149,6 +149,9 @@ def read_rows(bundle: Bundle) -> Iterator[dict]:
     try:
         conn.execute("BEGIN")  # Read one consistent projection, including uncheckpointed WAL rows.
         yield from _rows(conn, path)
+    except sqlite3.Error as e:
+        # Not a database, or a WAL-mode one whose -shm cannot be created beside it (NOW-2).
+        raise AdapterParseError(f"OpenCode source {path} could not be read as SQLite: {e}") from e
     finally:
         conn.close()
 

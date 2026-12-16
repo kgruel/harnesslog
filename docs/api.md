@@ -10,9 +10,8 @@ name is listed. Semantics: [DESIGN.md](../DESIGN.md). Task order:
 
 The library's own exceptions derive from `DecodeError`. A bad caller argument (a
 missing or unnameable zone, a bad `Follower` argument) raises `ValueError`.
-Reading the primary file raises `OSError`. Three errors escape those rules:
-`sqlite3.OperationalError` (NOW-2), and `AttributeError` and `UnicodeDecodeError`
-from a malformed side store (NOW-3).
+Reading the primary file raises `OSError`. Two errors escape those rules:
+`AttributeError` and `UnicodeDecodeError` from a malformed side store (NOW-3).
 
 | Stage | Names |
 |---|---|
@@ -149,7 +148,7 @@ Guarantee: every unit yields at least one record; a `Malformed` unit, and a unit
 
 `assemble(bundle) -> Assembly` (`assembly.py:900-927`). Reads, decodes and places every record, then fills `ledger.units`, `ledger.lines`, `ledger.inputs` and `Assembly.key`.
 
-Raises `ValueError` (missing zone); `AssemblyError` for a decoder that returns a non-record, events without any `Session` or default, a conversation with no timestamp, a duplicate model in a session-usage snapshot, or an unbalanced ledger (`assembly.py:378,384,422,432,497`); `AdapterParseError` from the OpenCode and VS Code readers. Escapes today: `sqlite3.OperationalError` (NOW-2) and `AttributeError` (NOW-3).
+Raises `ValueError` (missing zone); `AssemblyError` for a decoder that returns a non-record, events without any `Session` or default, a conversation with no timestamp, a duplicate model in a session-usage snapshot, or an unbalanced ledger (`assembly.py:378,384,422,432,497`); `AdapterParseError` from the OpenCode and VS Code readers, including any `sqlite3.Error` OpenCode's reader meets (NOW-2). Escapes today: `AttributeError` (NOW-3).
 
 Guarantees: `ledger.records == ledger.disposed`; the line kinds other than `held` sum to `len(bundle.lines)` (`tests/test_properties.py:187-188`). `started_at`/`ended_at` default to the string `min`/`max` of event times (`assembly.py:441-442`; NOW-7).
 

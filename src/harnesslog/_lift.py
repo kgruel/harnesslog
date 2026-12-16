@@ -73,8 +73,10 @@ def discover_files(
 def open_external_db(path: Path) -> sqlite3.Connection:
     """Open an external SQLite database in read-only mode.
 
-    For adapters that need to read third-party tool databases.
-    Uses URI mode to ensure no WAL/SHM files are created.
+    For adapters that need to read third-party tool databases. ``mode=ro``
+    refuses writes to the database, but on a WAL-mode database SQLite itself
+    creates the ``-wal`` and ``-shm`` files when they are absent, and leaves
+    them; where it cannot, reads raise ``sqlite3.OperationalError``.
     """
     # as_uri percent-encodes the path, so "#", "?" and "%" stay part of it (NOW-1).
     conn = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)
