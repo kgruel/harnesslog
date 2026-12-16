@@ -153,17 +153,18 @@ def test_any_antigravity_history_costs_only_its_bad_lines(lines):
         assert Follower(ANTIGRAVITY, step).bundle.facts["workspace"] == workspace
 
 
+_sqlite_int = st.integers(-(2**63), 2**63 - 1)
 _uri = st.sampled_from(["file:///w", "file://[x/y", "file://", "http://h/p", "", "file:///a%20b"])
 _workspace_uris = st.one_of(
     st.none(),
-    st.integers(),
+    _sqlite_int,
     st.floats(allow_nan=False),
     st.binary(max_size=20),
     st.text(max_size=20),
     _json.map(json.dumps),
     st.lists(_uri | _json, max_size=3).map(json.dumps),
 )
-_conversation_id = st.one_of(st.none(), st.integers(), st.binary(max_size=4), st.sampled_from(["c2", "c3"]))
+_conversation_id = st.one_of(st.none(), _sqlite_int, st.binary(max_size=4), st.sampled_from(["c2", "c3"]))
 
 
 @_SETTINGS
