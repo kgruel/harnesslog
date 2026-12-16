@@ -30,8 +30,8 @@
   with the release before it: a changed golden digest needs a greater
   `Harness.version`, and a version never goes down. CI fetches full history for
   it (NOW-5).
-- `publish.yml` fails unless the tag is `v` plus `project.version` and
-  `__version__` equals it; with `skip-existing` a mismatched tag used to report
+- `publish.yml` fails unless the ref is the tag `v` plus `project.version` (not
+  a branch of that name) and `__version__` equals it; with `skip-existing` a mismatched tag used to report
   success without uploading.
 - Corrected source comments: `cache_key` equality leaves `lines["held"]` out,
   and `Assembly.key` is None when the path names no one session (NOW-8).

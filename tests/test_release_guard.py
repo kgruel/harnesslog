@@ -39,11 +39,9 @@ def _context(ref: str) -> dict[str, str]:
     return {"github.ref": ref, "github.ref_name": name, "github.ref_type": "tag" if kind == "tags" else "branch"}
 
 
-_BRANCH_PASSES = pytest.mark.xfail(strict=True, reason="the guard compares github.ref_name, which a branch can share")
-
 REFS = [
     f"refs/tags/v{VERSION}",
-    pytest.param(f"refs/heads/v{VERSION}", marks=_BRANCH_PASSES),  # workflow_dispatch from a branch named like the tag
+    f"refs/heads/v{VERSION}",  # workflow_dispatch from a branch named like the tag
     "refs/tags/v0.0.0-not-this-version",
     "refs/heads/main",
     "refs/pull/1/merge",
