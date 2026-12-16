@@ -110,6 +110,14 @@ fails to parse, so one bad line costs one line. Size XS. NEXT-1 later moves
 
 ### NOW-4. Claude Code claims Antigravity and VS Code JSONL files
 
+**Fixed, unreleased.** Claude Code rejects `chatSessions`,
+`emptyWindowChatSessions` and `brain/.../.system_generated` paths. The ratchet
+(`tests/test_claims.py`) found a third overlap: Codex CLI claimed Pi sessions,
+because `sessions` is a component of `.pi/agent/sessions`, and Codex precedes Pi
+in `HARNESSES`. Codex now rejects that layout. The ratchet covers every default
+root times each harness's layouts, plus the same roots relocated under other
+prefixes; `OVERLAPS` is empty and shrink-only.
+
 `decoders/claude_code.py:270-286` rejects other harnesses' locations by path
 marker, and names three: Codex CLI, Pi and Copilot CLI. Antigravity transcripts
 and VS Code `chatSessions/*.jsonl` fall through.

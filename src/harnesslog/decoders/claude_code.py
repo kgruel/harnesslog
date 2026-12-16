@@ -282,6 +282,12 @@ def can_handle(path: Path) -> bool:
     for marker in other_adapter_markers:
         if marker in path_str:
             return False
+    # VS Code's chat sessions and Antigravity CLI's transcripts are .jsonl too (NOW-4).
+    parts = path.parts
+    if "chatSessions" in parts or "emptyWindowChatSessions" in parts:
+        return False
+    if "brain" in parts and ".system_generated" in parts:
+        return False
     # Accept .jsonl files that aren't under other adapters
     return True
 

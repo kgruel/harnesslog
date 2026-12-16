@@ -303,7 +303,7 @@ a disposable index, which it rebuilds from the captured bytes.
 | Identity | `Conversation.external_id`, `SessionKey` | Its own session-id canonicalization: path key precedence, `::agent::` to `.`, Aider `" "` to `"T"`, whitespace encoding |
 | Fold | Tree types, attribute constants, `CONTAINMENT_KINDS` | A pure fold into the index. Each stored event's link back to its captured line stays empty because tree nodes carry no `At` (NEXT-3) |
 | Live peek | `discover`, `open_file`, `assemble`, `Follower`, `Cursor` | Turn projection from records; its own host zone; it ignores `reset` |
-| Path routing | `Harness.claims` | First claimant wins, which misroutes Antigravity and VS Code paths (pitfall 1) |
+| Path routing | `Harness.claims` | First claimant wins: right for each harness's own layout, a guess elsewhere (pitfall 1) |
 
 siftd depends on a local checkout of harnesslog, not the 0.1.0 release on PyPI
 (see [Release hygiene](../ROADMAP.md#release-hygiene)).
@@ -328,18 +328,21 @@ remove at most about 20 of its lines.
 Each has a runnable sample or cites where it was confirmed.
 
 **1. `claims` is not a classifier.** Claude Code claims every `.jsonl` outside
-the Codex CLI, Pi and Copilot CLI directories (`decoders/claude_code.py:270-286`),
-so it also claims Antigravity transcripts and VS Code JSONL sessions (NOW-4).
-siftd routes a bare path to the first claimant. Route by the root you discovered
-from, or by the most specific claimant. Never route by the first in `HARNESSES`.
+the other harnesses' layouts (`decoders/claude_code.py:270-286`), and Codex CLI
+any `.jsonl` with a `sessions` path component outside Pi's. Each harness's own
+layout has one claimant, which `tests/test_claims.py` pins over every default
+root; 0.1.0 also let Claude Code claim Antigravity and VS Code sessions, and Codex
+claim Pi's (NOW-4). A `.jsonl` in no known layout still has claimants. Route by
+the root you discovered from, not by the first in `HARNESSES`.
 
 ```python runnable
 from harnesslog.decoders import HARNESSES
 
 transcript = Path("gemini/brain/c1/.system_generated/logs/transcript_full.jsonl")
 session_file = Path("Code/User/workspaceStorage/abc/chatSessions/s.jsonl")
-assert [h.name for h in HARNESSES if h.claims(transcript)] == ["claude_code", "antigravity_cli"]
-assert [h.name for h in HARNESSES if h.claims(session_file)] == ["claude_code", "vscode"]
+assert [h.name for h in HARNESSES if h.claims(transcript)] == ["antigravity_cli"]
+assert [h.name for h in HARNESSES if h.claims(session_file)] == ["vscode"]
+assert [h.name for h in HARNESSES if h.claims(Path("export/sessions/x.jsonl"))] == ["claude_code", "codex_cli"]
 ```
 
 **2. Default roots are not `Harness.roots`.** `discover(h)` with no roots reads

@@ -130,6 +130,9 @@ def can_handle(path: Path) -> bool:
     # Check if file is under Codex CLI's sessions directory
     # Accept paths like ~/.codex/sessions/... or any path with "sessions" component
     path_str = str(path)
+    # Pi's sessions directory is also named "sessions" (NOW-4).
+    if any(path.parts[i:i + 3] == (".pi", "agent", "sessions") for i in range(len(path.parts))):
+        return False
     # Check actual location
     for loc in DEFAULT_LOCATIONS:
         loc_expanded = str(Path(loc).expanduser())

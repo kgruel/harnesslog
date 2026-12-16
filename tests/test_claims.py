@@ -13,7 +13,6 @@ from __future__ import annotations
 import importlib
 from pathlib import Path, PurePosixPath
 
-import pytest
 from conftest import BY_NAME
 from hypothesis import given
 from hypothesis import strategies as st
@@ -63,7 +62,6 @@ def test_every_harness_has_layouts():
     assert set(LAYOUTS) == set(BY_NAME)
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-4: Claude Code claims Antigravity and VS Code; Codex claims Pi")
 def test_each_default_layout_is_claimed_by_its_harness_alone():
     misclaimed = {}
     for name in sorted(LAYOUTS):
@@ -75,7 +73,6 @@ def test_each_default_layout_is_claimed_by_its_harness_alone():
 _segment = st.sampled_from(["data", "mnt", "backup", "u", "Kyle Home", "x#y", "-proj"])
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-4: Claude Code claims Antigravity and VS Code; Codex claims Pi")
 @given(st.lists(_segment, min_size=1, max_size=3), st.sampled_from(sorted(LAYOUTS)), st.data())
 def test_a_layout_under_a_relocated_root_is_claimed_by_its_harness_alone(prefix, name, data):
     """A copy of a default root elsewhere (a backup, another mount) keeps its one claimant."""

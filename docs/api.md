@@ -43,7 +43,7 @@ One log format as a value; built-in ones are `harnesslog.decoders.<format>.HARNE
 | `decoder(bundle)` | One stateful `Decoder` per bundle |
 | `key(path)` | `SessionKey` from the path alone, or `None` |
 | `discover(roots or None)` | Candidate paths; touches the filesystem |
-| `claims(path)` | Whether the harness would read `path`; not exclusive across harnesses (NOW-4); may open the file (OpenCode opens SQLite, `decoders/opencode.py:107-118`; NOW-2) |
+| `claims(path)` | Whether the harness would read `path`; exclusive on each harness's own layouts, not elsewhere (NOW-4); may open the file (OpenCode opens SQLite, `decoders/opencode.py:107-118`; NOW-2) |
 | `default_session(bundle)` | The `Session` used when the stream states none |
 | `side_inputs(path)` | Role to file or directory, from the path alone |
 | `facts(path, cache)` / `fact_sources(path)` | Values extracted from shared stores, and the files they come from |
