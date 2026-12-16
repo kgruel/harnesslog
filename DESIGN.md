@@ -168,8 +168,9 @@ against three values:
 - `Harness.version` (currently `2` per format): bumped when a format's decoded
   output changes. `tests/test_invariants.py` pins each format's
   `(version, golden digest)` pair, so a change to golden output fails until the
-  pin is edited. It also compares the pins with those at the last release tag:
-  a changed digest needs a greater version, and a version never goes down.
+  pin is edited. It also compares the pins with those at the last release tag
+  before HEAD (at a release commit, the tag before HEAD's own): a changed digest
+  needs a greater version, and a version never goes down.
   Output the goldens do not exercise is not pinned, so the claim is that golden
   output cannot change between releases without a bump
   ([ROADMAP.md](ROADMAP.md#now) NOW-5).

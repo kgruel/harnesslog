@@ -142,8 +142,9 @@ Size S.
 ### NOW-5. The version pin does not force a version bump
 
 **Fixed, unreleased.** `tests/test_invariants.py` reads `PINS` at the last
-`v*` tag reachable from HEAD and requires, per format, an unchanged digest or a
-greater version; a version never goes down. CI checks out with
+`v*` tag reachable from HEAD, skipping the tags on HEAD itself (publish.yml
+runs CI on the commit the new tag names), and requires, per format, an
+unchanged digest or a greater version; a version never goes down. CI checks out with
 `fetch-depth: 0`. Outside a git checkout (an sdist) the comparison skips.
 
 `tests/test_invariants.py:104-128` compares each format's `(Harness.version,

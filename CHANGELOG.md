@@ -24,8 +24,10 @@
   and Codex CLI no longer claims Pi sessions. `tests/test_claims.py`
   pins one claimant per harness layout over every default root (NOW-4).
 - `tests/test_invariants.py` compares the version pins with those at the last
-  release tag: a changed golden digest needs a greater `Harness.version`, and a
-  version never goes down. CI fetches full history for it (NOW-5).
+  release tag other than HEAD's own, so the publish run on a new tag compares
+  with the release before it: a changed golden digest needs a greater
+  `Harness.version`, and a version never goes down. CI fetches full history for
+  it (NOW-5).
 - `publish.yml` fails unless the tag is `v` plus `project.version` and
   `__version__` equals it; with `skip-existing` a mismatched tag used to report
   success without uploading.

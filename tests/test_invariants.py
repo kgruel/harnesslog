@@ -164,10 +164,16 @@ def _git(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
 
 
 def released_pins(root: Path = ROOT) -> tuple[str, Pins]:
-    """The last release tag reachable from HEAD, and the PINS this file held there."""
+    """The last release tag reachable from HEAD, other than HEAD's own, and the PINS this file held there.
+
+    publish.yml runs CI on the commit a new tag names; that tag is the release
+    being checked, not the one to compare with.
+    """
     if _git("rev-parse", "--is-inside-work-tree", cwd=root).returncode != 0:
         pytest.skip("not a git checkout (an sdist): no release to compare the pins with")
-    described = _git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD", cwd=root)
+    own = _git("tag", "--points-at", "HEAD", "--list", "v[0-9]*", cwd=root).stdout.split()
+    exclude = [arg for tag in own for arg in ("--exclude", tag)]
+    described = _git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", *exclude, "HEAD", cwd=root)
     assert described.returncode == 0, (
         f"no release tag reachable from HEAD ({described.stderr.strip()}). "
         "CI must check out history and tags: actions/checkout with fetch-depth: 0"
@@ -195,7 +201,6 @@ def _release(repo: Path, pins: Pins, tag: str) -> None:
         assert run.returncode == 0, run.stderr
 
 
-@pytest.mark.xfail(strict=True, reason="at a release commit, git describe names HEAD's own tag")
 def test_a_release_commit_compares_its_pins_with_the_release_before_it(tmp_path):
     """publish.yml runs CI on the commit it tags: HEAD's own tag would compare PINS with itself."""
     assert _git("init", "-q", cwd=tmp_path).returncode == 0
