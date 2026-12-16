@@ -70,10 +70,9 @@ def test_an_opencode_store_that_is_not_a_database_raises_a_decode_error(data):
     with tempfile.TemporaryDirectory() as tmp:
         db = Path(tmp) / "opencode.db"
         db.write_bytes(data)
-        try:
+        # Too short for a page of a database with OpenCode's tables, so it is never one.
+        with pytest.raises(DecodeError, match="opencode.db"):
             assemble(open_file(OPENCODE, db))
-        except DecodeError:
-            pass
 
 
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a directory this user cannot write")
