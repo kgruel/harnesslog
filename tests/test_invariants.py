@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import hashlib
 import random
+import subprocess
 from collections import Counter
 
 import pytest
@@ -136,16 +138,49 @@ Pins = dict[str, tuple[int, str]]
 def stale_pins(released: Pins, current: Pins) -> list[str]:
     """The formats whose pin moved since ``released`` without a version bump.
 
-    Today the pin compares within one checkout only, so nothing is ever stale.
+    Per format in both: the version may not go down, and a changed digest needs
+    a greater version. A format new since ``released`` has nothing to compare.
     """
-    return []
+    stale = []
+    for name in sorted(released.keys() & current.keys()):
+        (was, old), (now, new) = released[name], current[name]
+        if now < was or (new != old and now == was):
+            stale.append(name)
+    return stale
+
+
+def _git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+
+
+def released_pins() -> tuple[str, Pins]:
+    """The last release tag reachable from HEAD, and the PINS this file held there."""
+    if _git("rev-parse", "--is-inside-work-tree").returncode != 0:
+        pytest.skip("not a git checkout (an sdist): no release to compare the pins with")
+    described = _git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD")
+    assert described.returncode == 0, (
+        f"no release tag reachable from HEAD ({described.stderr.strip()}). "
+        "CI must check out history and tags: actions/checkout with fetch-depth: 0"
+    )
+    tag = described.stdout.strip()
+    source = _git("show", f"{tag}:tests/test_invariants.py")
+    assert source.returncode == 0, source.stderr
+    for node in ast.parse(source.stdout).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "PINS" for t in node.targets):
+            return tag, ast.literal_eval(node.value)
+    raise AssertionError(f"{tag}:tests/test_invariants.py has no PINS")
+
+
+def test_golden_output_changes_only_with_a_version_bump_since_the_last_release():
+    """NOW-5: PINS can be edited as easily as a decoder, so compare it with the released PINS."""
+    tag, released = released_pins()
+    assert stale_pins(released, PINS) == [], f"bump Harness.version: golden output changed since {tag}"
 
 
 _digests = st.text("0123456789abcdef", min_size=4, max_size=4)
 _pins = st.dictionaries(st.sampled_from(sorted(PINS)), st.tuples(st.integers(1, 5), _digests), min_size=1)
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-5: a digest can change without a version bump")
 @given(_pins, st.data())
 def test_a_golden_change_without_a_version_bump_is_stale(released, data):
     name = data.draw(st.sampled_from(sorted(released)))
@@ -154,7 +189,6 @@ def test_a_golden_change_without_a_version_bump_is_stale(released, data):
     assert stale_pins(released, {**released, name: (version, moved)}) == [name]
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-5: a version can go down")
 @given(_pins, st.data())
 def test_a_version_that_goes_down_is_stale(released, data):
     name = data.draw(st.sampled_from(sorted(released)))

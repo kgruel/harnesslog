@@ -38,7 +38,7 @@ One log format as a value; built-in ones are `harnesslog.decoders.<format>.HARNE
 |---|---|
 | `name` | The id prefix of its conversations' `external_id` (`claude_code`) |
 | `info` | `tree.HarnessInfo`, copied onto every `Conversation.harness` |
-| `version` | Bump when decoded output changes; enters `cache_key`. Not enforced (NOW-5) |
+| `version` | Bump when decoded output changes; enters `cache_key`. Enforced for golden output against the last release (NOW-5) |
 | `roots` | Descriptive only: `discover` reads the decoder module's `DEFAULT_LOCATIONS`, never this field (NOW-6) |
 | `read(bundle)` | Yields `(Line or None, unit or Malformed)` |
 | `decoder(bundle)` | One stateful `Decoder` per bundle |
@@ -173,7 +173,7 @@ Guarantees: `ledger.records == ledger.disposed`; the line kinds other than `held
 
 Raises `NotCacheable` for a `lines=False` harness; `ValueError` for a local-time bundle without `tz`, or a zone `zone()` cannot name.
 
-DESIGN.md claims that equal keys give equal `conversations` and an equal ledger except `lines["held"]`. The tests pin that the key changes with each input it names and ignores the held tail (`tests/test_properties.py:242-274`). No test checks the implication. Across releases it rests on `Harness.version` bumps, which nothing forces (NOW-5). The docstring's "equal keys mean equal output" overclaims (NOW-8).
+DESIGN.md claims that equal keys give equal `conversations` and an equal ledger except `lines["held"]`. The tests pin that the key changes with each input it names and ignores the held tail (`tests/test_properties.py:242-274`). No test checks the implication. Across releases it rests on `Harness.version` bumps, which the tests force for golden output only (NOW-5). The docstring's "equal keys mean equal output" overclaims (NOW-8).
 
 ### `inputs`
 

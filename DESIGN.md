@@ -168,8 +168,10 @@ against three values:
 - `Harness.version` (currently `1` per format): bumped when a format's decoded
   output changes. `tests/test_invariants.py` pins each format's
   `(version, golden digest)` pair, so a change to golden output fails until the
-  pin is edited. Editing the digest without bumping the version also passes, and
-  output the goldens do not exercise is not pinned. The bump is a convention
+  pin is edited. It also compares the pins with those at the last release tag:
+  a changed digest needs a greater version, and a version never goes down.
+  Output the goldens do not exercise is not pinned, so the claim is that golden
+  output cannot change between releases without a bump
   ([ROADMAP.md](ROADMAP.md#now) NOW-5).
 - `cache_key(bundle)`: a SHA-256 hex digest. Equal keys give equal
   `assemble(bundle).conversations` and an equal ledger except

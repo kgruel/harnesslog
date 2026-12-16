@@ -14,7 +14,9 @@ Next item is therefore siftd's.
 
 ## Now
 
-Defects in the library, most severe first. Each has a failing scenario.
+Defects in the library, most severe first. Each has a failing scenario. An item
+marked **Fixed, unreleased** is fixed since 0.1.0 and listed in the CHANGELOG
+under `[Unreleased]`; its text describes 0.1.0.
 
 ### NOW-1. A store path is put into a SQLite URI unescaped
 
@@ -110,6 +112,11 @@ layout, so Claude Code is the only claimant of 30 of the 39 that are not its own
 Size S.
 
 ### NOW-5. The version pin does not force a version bump
+
+**Fixed, unreleased.** `tests/test_invariants.py` reads `PINS` at the last
+`v*` tag reachable from HEAD and requires, per format, an unchanged digest or a
+greater version; a version never goes down. CI checks out with
+`fetch-depth: 0`. Outside a git checkout (an sdist) the comparison skips.
 
 `tests/test_invariants.py:104-128` compares each format's `(Harness.version,
 golden digest)` pair in `PINS` for equality. Editing the digest without bumping
