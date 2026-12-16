@@ -31,8 +31,8 @@
   `Harness.version`, and a version never goes down. CI fetches full history for
   it (NOW-5).
 - `publish.yml` fails unless the ref is the tag `v` plus `project.version` (not
-  a branch of that name) and `__version__` equals it; with `skip-existing` a mismatched tag used to report
-  success without uploading.
+  a branch of that name) and `__version__` equals it; with `skip-existing` a
+  mismatched tag used to report success without uploading.
 - Corrected source comments: `cache_key` equality leaves `lines["held"]` out,
   and `Assembly.key` is None when the path names no one session (NOW-8).
 - Added `docs/guide.md` (adoption walkthrough, guarantees, integration seams,
@@ -42,12 +42,11 @@
   ROADMAP id that has no heading, or when a Markdown file names an absolute
   home-directory or scratchpad path.
 - Corrected DESIGN.md and README.md where they overclaimed. `cache_key` leaves
-  the held tail out, so equal keys may differ in `Ledger.lines["held"]`. The
-  version pin does not force a version bump. Three formats arrive with converted
-  times, and default conversation bounds compare timestamps as strings. Reading
-  a WAL-mode SQLite store can create its `-wal` and `-shm` files.
-  `opencode.change_paths` returns the database and its `-wal` only. Claude Code
-  also reads `~/.config/claude/projects`.
+  the held tail out, so equal keys may differ in `Ledger.lines["held"]`. Three
+  formats arrive with converted times. Reading a WAL-mode SQLite store can
+  create its `-wal` and `-shm` files. `opencode.change_paths` returns the
+  database and its `-wal` only. Claude Code also reads
+  `~/.config/claude/projects`.
 - Moved the 0.1.0 entry to its own section, dated by its tag, and added `Cursor`,
   `from_end` and `deleted` to it.
 

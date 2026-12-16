@@ -5,8 +5,9 @@ one namespace, in an empty directory, so a sample that pins a defect fails once
 the defect is fixed. A fence that cannot run is listed in NOT_RUNNABLE with a
 reason, and the list only shrinks. docs/api.md has one heading per name in
 ``harnesslog.__all__``, and every module entry it lists resolves. Every ROADMAP
-id the docs cite (``NOW-3``) is a heading or table row of ROADMAP.md. No tracked
-or new Markdown file names an absolute home-directory or scratchpad path.
+id the docs and the unreleased CHANGELOG cite (``NOW-3``) is a heading or table
+row of ROADMAP.md. No tracked or new Markdown file names an absolute
+home-directory or scratchpad path.
 """
 
 import importlib
@@ -78,10 +79,19 @@ def test_every_module_entry_in_the_api_reference_resolves(module):
             obj = getattr(obj, part)
 
 
+def _unreleased() -> str:
+    """CHANGELOG.md's ``## [Unreleased]`` section: released entries may cite ids the ROADMAP has since dropped."""
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## )", text, re.S | re.M)
+    assert section, "CHANGELOG.md has no ## [Unreleased] section followed by a release"
+    return section.group(1)
+
+
 def test_every_roadmap_id_the_docs_cite_exists():
     defined = set(re.findall(rf"^(?:### |\| )({ROADMAP_ID})", (ROOT / "ROADMAP.md").read_text(encoding="utf-8"), re.M))
     for doc in (GUIDE, API, ROOT / "DESIGN.md", ROOT / "ROADMAP.md"):
         assert set(re.findall(ROADMAP_ID, doc.read_text(encoding="utf-8"))) <= defined, doc.name
+    assert set(re.findall(ROADMAP_ID, _unreleased())) <= defined, "CHANGELOG.md [Unreleased]"
 
 
 LOCAL_PATH = re.compile(r"/(?:home|Users)/|/scratchpad\b|\bscratchpad/")
