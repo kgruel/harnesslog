@@ -11,13 +11,17 @@ shrinks.
 from __future__ import annotations
 
 import importlib
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
+import pytest
 from conftest import BY_NAME
 from hypothesis import given
 from hypothesis import strategies as st
 
-from harnesslog.decoders import HARNESSES
+from harnesslog.decoders import HARNESSES, copilot_cli
 
 #: Per harness: paths relative to each of its default roots, one per layout its ``discover`` finds.
 LAYOUTS: dict[str, tuple[str, ...]] = {
@@ -43,6 +47,29 @@ LAYOUTS: dict[str, tuple[str, ...]] = {
 OVERLAPS: dict[tuple[str, str], str] = {}
 
 
+#: Copilot CLI's roots move to ``$COPILOT_HOME/session-state`` when it is set; each state is checked.
+COPILOT_HOMES = (None, "/srv/copilot-home")
+
+
+@contextmanager
+def _copilot_home(value: str | None) -> Iterator[None]:
+    """Reload Copilot CLI with ``$COPILOT_HOME`` set to ``value``, whatever the host has; restore it after."""
+    saved = os.environ.get("COPILOT_HOME")
+
+    def put(home: str | None) -> None:
+        if home is None:
+            os.environ.pop("COPILOT_HOME", None)
+        else:
+            os.environ["COPILOT_HOME"] = home
+        importlib.reload(copilot_cli)  # its can_handle reads the reloaded DEFAULT_LOCATIONS
+
+    put(value)
+    try:
+        yield
+    finally:
+        put(saved)
+
+
 def _roots(name: str) -> list[str]:
     return list(importlib.import_module(f"harnesslog.decoders.{name}").DEFAULT_LOCATIONS)
 
@@ -62,23 +89,37 @@ def test_every_harness_has_layouts():
     assert set(LAYOUTS) == set(BY_NAME)
 
 
-def test_each_default_layout_is_claimed_by_its_harness_alone():
+_CLAUDE_CLAIMS_COPILOT_HOME = pytest.mark.xfail(strict=True, reason="Claude Code claims $COPILOT_HOME/session-state")
+
+
+@pytest.mark.parametrize("copilot_home", [None, pytest.param(COPILOT_HOMES[1], marks=_CLAUDE_CLAIMS_COPILOT_HOME)])
+def test_each_default_layout_is_claimed_by_its_harness_alone(copilot_home):
     misclaimed = {}
-    for name in sorted(LAYOUTS):
-        for root in _roots(name):
-            misclaimed |= _misclaimed(name, Path(root).expanduser())
+    with _copilot_home(copilot_home):
+        for name in sorted(LAYOUTS):
+            for root in _roots(name):
+                misclaimed |= _misclaimed(name, Path(root).expanduser())
     assert misclaimed == {}
 
 
 _segment = st.sampled_from(["data", "mnt", "backup", "u", "Kyle Home", "x#y", "-proj"])
 
 
-@given(st.lists(_segment, min_size=1, max_size=3), st.sampled_from(sorted(LAYOUTS)), st.data())
-def test_a_layout_under_a_relocated_root_is_claimed_by_its_harness_alone(prefix, name, data):
+@_CLAUDE_CLAIMS_COPILOT_HOME
+@given(st.lists(_segment, min_size=1, max_size=3), st.sampled_from(sorted(LAYOUTS)), st.sampled_from(COPILOT_HOMES), st.data())
+def test_a_layout_under_a_relocated_root_is_claimed_by_its_harness_alone(prefix, name, copilot_home, data):
     """A copy of a default root elsewhere (a backup, another mount) keeps its one claimant."""
-    root = data.draw(st.sampled_from(_roots(name)))
-    relocated = Path("/", *prefix) / PurePosixPath(root.removeprefix("~/"))
-    assert _misclaimed(name, relocated) == {}
+    with _copilot_home(copilot_home):
+        root = data.draw(st.sampled_from(_roots(name)))
+        relocated = Path("/", *prefix, PurePosixPath(root.removeprefix("~/").lstrip("/")))
+        assert _misclaimed(name, relocated) == {}
+
+
+def test_the_host_copilot_home_is_restored():
+    before = (os.environ.get("COPILOT_HOME"), list(copilot_cli.DEFAULT_LOCATIONS))
+    with _copilot_home(COPILOT_HOMES[-1]):
+        pass
+    assert (os.environ.get("COPILOT_HOME"), copilot_cli.DEFAULT_LOCATIONS) == before
 
 
 def test_every_kept_overlap_still_occurs():
