@@ -383,9 +383,8 @@ the file on every run resets every time, even when the prefix is unchanged
 stores are opened with SQLite's read-only URI mode (`_lift.py:73-81`). On a
 WAL-mode database SQLite creates the `-wal` and `-shm` files if they are absent,
 and leaves them. `OPENCODE.claims` does the same to any WAL-mode SQLite file not
-named `opencode.db`. The path also enters the URI unescaped. With a `#` or `?` in
-it, SQLite opens the path before that character read-write, and creates it
-(NOW-1). The sample runs both.
+named `opencode.db`. The sample runs it, and reads a database whose directory
+name has a `#`, which 0.1.0 cut short and created (NOW-1).
 
 In a directory that is not writable, OpenCode's read raises
 `sqlite3.OperationalError: attempt to write a readonly database` from
@@ -407,17 +406,16 @@ assert sorted(p.name for p in Path().glob("notes.sqlite*")) == ["notes.sqlite"]
 assert not OPENCODE.claims(store)
 assert sorted(p.name for p in Path().glob("notes.sqlite*")) == ["notes.sqlite", "notes.sqlite-shm", "notes.sqlite-wal"]
 
-from harnesslog import AdapterParseError  # noqa: E402
-
 odd = Path("c#/opencode.db")  # a SQLite database, in a directory whose name has a "#"
 odd.parent.mkdir()
-sqlite3.connect(odd).execute("CREATE TABLE session (id)").connection.close()
-try:
-    assemble(open_file(OPENCODE, odd))
-    raise AssertionError("expected AdapterParseError")
-except AdapterParseError as e:
-    assert "missing the session table" in str(e)  # it read another file
-assert Path("c").is_file()  # SQLite created the path before the "#"
+db = sqlite3.connect(odd)
+db.execute("CREATE TABLE session (id, directory, parent_id, time_created, time_updated)")
+db.execute("CREATE TABLE message (id, session_id, data, time_created, time_updated)")
+db.execute("CREATE TABLE part (id, message_id, session_id, data, time_created, time_updated)")
+db.commit()
+db.close()
+assert assemble(open_file(OPENCODE, odd)).conversations == []  # it read this file
+assert not Path("c").exists()  # and created nothing before the "#"
 ```
 
 **7. A malformed side store escapes the error hierarchy.** VS Code's decoder

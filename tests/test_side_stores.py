@@ -11,7 +11,6 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-import pytest
 from conftest import BY_NAME
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -44,7 +43,6 @@ def _opencode_db(path: Path, *, wal: bool = False) -> None:
     conn.close()
 
 
-@pytest.mark.xfail(strict=True, reason="NOW-1: the path enters the SQLite URI unescaped")
 @_SETTINGS
 @given(_dir_names)
 def test_an_opencode_store_reads_under_any_directory_name_and_creates_no_file(name):

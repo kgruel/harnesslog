@@ -21,8 +21,8 @@ The library has no storage format and writes no file of its own. SQLite is the
 one exception: opening a WAL-mode database read-only (OpenCode's `opencode.db`,
 Antigravity's stores, any SQLite file `opencode.HARNESS.claims` inspects)
 creates its `-wal` and `-shm` files when absent, and leaves them
-([ROADMAP.md](ROADMAP.md#now) NOW-2). A store path containing `#` or `?` is a
-defect: SQLite opens, and creates, another path (NOW-1).
+([ROADMAP.md](ROADMAP.md#now) NOW-2). The store's path is percent-encoded into
+the SQLite URI, so `#`, `?` and `%` in it name that path (NOW-1).
 
 ## Local invariants
 

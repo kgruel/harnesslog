@@ -20,6 +20,11 @@ under `[Unreleased]`; its text describes 0.1.0.
 
 ### NOW-1. A store path is put into a SQLite URI unescaped
 
+**Fixed, unreleased.** `open_external_db` opens `Path(path).absolute().as_uri()`
+plus `?mode=ro`. `tests/test_side_stores.py` reads an OpenCode database under
+directory names drawn from `#`, `?`, `%`, `%41`, space, `=` and `&`, by name and
+through `claims`, and asserts no file appears.
+
 `_lift.open_external_db` opens `f"file:{path}?mode=ro"` (`_lift.py:79`). A `#` or
 `?` in the path ends it there and drops `mode=ro`, so SQLite opens the path before
 that character read-write, creating it. `%xx` is decoded. Every SQLite read goes

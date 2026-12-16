@@ -76,7 +76,8 @@ def open_external_db(path: Path) -> sqlite3.Connection:
     For adapters that need to read third-party tool databases.
     Uses URI mode to ensure no WAL/SHM files are created.
     """
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    # as_uri percent-encodes the path, so "#", "?" and "%" stay part of it (NOW-1).
+    conn = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
