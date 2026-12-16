@@ -17,7 +17,12 @@ pipeline is `read -> decode -> assemble`:
    -> ToolCall`) and a `Ledger` accounting for every line, unit, record
    disposition, and input.
 
-The library has no storage format and writes nothing to disk.
+The library has no storage format and writes no file of its own. SQLite is the
+one exception: opening a WAL-mode database read-only (OpenCode's `opencode.db`,
+Antigravity's stores, any SQLite file `opencode.HARNESS.claims` inspects)
+creates its `-wal` and `-shm` files when absent, and leaves them
+([ROADMAP.md](ROADMAP.md#now) NOW-2). A store path containing `#` or `?` is a
+defect: SQLite opens, and creates, another path (NOW-1).
 
 ## Local invariants
 
@@ -46,10 +51,18 @@ The library has no storage format and writes nothing to disk.
   and byte offset, the record's index within the unit, and the source's own unit
   id when the format states one. `records()` also yields the raw `Line`, so a
   consumer can inspect fields a decoder does not project.
-- **Times are the source's.** Records preserve the source's timestamp digits;
-  converting them into canonical instants is the consumer's responsibility. A
-  format that writes local wall time (`Harness.local_time=True`, i.e. Aider)
-  must be given an explicit timezone (`tz`); nothing reads the host's zone.
+- **Times are the source's where the source writes ISO 8601.** Records from
+  Claude Code, Codex CLI, Pi, Antigravity CLI and Copilot CLI keep the source's
+  timestamp digits (`CONVERTED_TIMES` in `tests/test_invariants.py` names the
+  exceptions). Converting them to canonical instants is the consumer's job.
+  Three formats arrive converted: Aider's local wall time becomes UTC with the
+  bundle's zone, and OpenCode's and VS Code's epoch milliseconds become UTC
+  ISO 8601. The assembler writes a tool call's `completed_at` attribute in UTC.
+  A format that writes local wall time (`Harness.local_time=True`, i.e. Aider)
+  needs an explicit timezone (`tz`). Nothing reads the host's zone. A
+  conversation's default `started_at` and `ended_at` are the minimum and maximum
+  of its event timestamps compared as strings. That is chronological only when
+  they share an offset and precision (NOW-7).
 - **The session key comes from the path**, before a byte is read
   (`Harness.key`). Content-stated conversation ids are preserved as each
   conversation's `external_id` (`<harness>::<session>`, or
@@ -153,10 +166,16 @@ against three values:
 - `IR_VERSION` (currently `1`): bumped when the record or tree types change in
   shape or meaning.
 - `Harness.version` (currently `1` per format): bumped when a format's decoded
-  output changes. `tests/test_invariants.py` pins each format's golden outputs
-  against its version so output cannot change without bumping the version.
-- `cache_key(bundle)`: a SHA-256 hex digest where equal keys guarantee identical
-  `assemble(bundle)` output.
+  output changes. `tests/test_invariants.py` pins each format's
+  `(version, golden digest)` pair, so a change to golden output fails until the
+  pin is edited. Editing the digest without bumping the version also passes, and
+  output the goldens do not exercise is not pinned. The bump is a convention
+  ([ROADMAP.md](ROADMAP.md#now) NOW-5).
+- `cache_key(bundle)`: a SHA-256 hex digest. Equal keys give equal
+  `assemble(bundle).conversations` and an equal ledger except
+  `Ledger.lines["held"]`. The held tail is not an input, so a bundle with and
+  without an unterminated tail share a key. Across library versions this rests
+  on the version bump above.
 
 The `cache_key` preimage is compact, sorted-key UTF-8 JSON:
 
@@ -226,7 +245,7 @@ The `cache_key` preimage is compact, sorted-key UTF-8 JSON:
 
 For formats that cannot be tailed line by line, `decoders.vscode.read_lenient`
 reads an in-progress VS Code patch log without failing on a torn trailing patch,
-and `decoders.opencode.change_paths` returns the database and WAL/SHM paths to
+and `decoders.opencode.change_paths` returns the database and its `-wal` path to
 watch for changes.
 
 ## Custom harnesses

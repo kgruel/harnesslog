@@ -76,7 +76,7 @@ registry; to support another format, construct a `Harness` directly.
 
 | Harness | Reads | Unit | Session key from the path |
 |---|---|---|---|
-| `claude_code` | `~/.claude/projects/**/*.jsonl`, and a sub-agent's `agent-<id>.meta.json` beside its log | one JSON line | `<session>`, or `<session>.<agent>` with parent `<session>` for `<session>/subagents/**/agent-<id>.jsonl` |
+| `claude_code` | `~/.config/claude/projects/**/*.jsonl` and `~/.claude/projects/**/*.jsonl`, and a sub-agent's `agent-<id>.meta.json` beside its log | one JSON line | `<session>`, or `<session>.<agent>` with parent `<session>` for `<session>/subagents/**/agent-<id>.jsonl` |
 | `codex_cli` | `~/.codex/sessions/**/*.jsonl` | one JSON line | the UUID ending `rollout-<time>-<uuid>.jsonl` |
 | `pi_agent` | `~/.pi/agent/sessions/**/*.jsonl` | one JSON line | the UUID after `<time>_` |
 | `antigravity_cli` | `brain/<id>/.system_generated/logs/transcript_full.jsonl` (or `transcript.jsonl`); its `tasks/` logs; the root's `history.jsonl`, `conversation_summaries.db`, and `conversations/<id>.db` | one step line, read in step order | `<id>` |
@@ -100,7 +100,16 @@ registry; to support another format, construct a `Harness` directly.
 Format-specific helpers live on their decoder modules:
 `decoders.vscode.read_lenient` tolerates torn in-progress JSONL patches as
 `Malformed` rather than raising, and `decoders.opencode.change_paths` names the
-database and WAL companion files whose changes signal new writes.
+database and its `-wal` file, whose changes signal new writes.
+
+## Documentation
+
+- [Adopting harnesslog in an application](https://github.com/kgruel/harnesslog/blob/main/docs/guide.md):
+  a walkthrough with runnable samples, guarantees, and pitfalls.
+- [API reference](https://github.com/kgruel/harnesslog/blob/main/docs/api.md):
+  every name in `harnesslog.__all__` and the public submodules.
+- [Roadmap](https://github.com/kgruel/harnesslog/blob/main/ROADMAP.md): known
+  defects, next steps, deferred items and non-goals.
 
 ## Design
 
