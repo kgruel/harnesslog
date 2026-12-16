@@ -16,9 +16,11 @@
   `open_external_db` docstring no longer claims no `-wal`/`-shm` files are
   created (NOW-2, in part; Antigravity's unreadable store is still open).
 - Fixed: a VS Code `workspace.json` that is not an object with a string
-  `folder`, and an Antigravity `history.jsonl` with invalid UTF-8 or non-string
-  `conversationId`/`workspace` fields, give no workspace from that line instead
-  of raising `AttributeError`, `UnicodeDecodeError` or `TypeError` (NOW-3).
+  `folder`, an Antigravity `history.jsonl` with invalid UTF-8 or non-string
+  `conversationId`/`workspace` fields, and a `conversation_summaries.db` row
+  whose `workspace_uris` is not a list led by a readable `file://` URI give no
+  workspace from that line or row instead of raising `AttributeError`,
+  `UnicodeDecodeError`, `TypeError`, `KeyError` or `ValueError` (NOW-3).
 - Fixed: Claude Code no longer claims Antigravity transcripts, VS Code JSONL
   sessions or Copilot CLI sessions under a `$COPILOT_HOME` without `.copilot`,
   and Codex CLI no longer claims Pi sessions. `tests/test_claims.py`

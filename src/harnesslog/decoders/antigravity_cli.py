@@ -555,7 +555,9 @@ def _load_summary_workspaces(db_path: Path) -> dict[str, str]:
 
     The list is the conversation's workspace roots, and its first entry is the one
     history.jsonl names wherever both record a conversation. Read once per root
-    by the caller's cache, as the history is.
+    by the caller's cache, as the history is. Every conversation under the root
+    shares the store, so a row whose value is not a list led by a readable
+    ``file://`` URI costs that row, not the store (NOW-3).
     """
     if not db_path.is_file():
         return {}
@@ -570,11 +572,17 @@ def _load_summary_workspaces(db_path: Path) -> dict[str, str]:
     workspaces: dict[str, str] = {}
     for row in rows:
         try:
-            first = json.loads(row["workspace_uris"] or "[]")[0]
-        except (ValueError, IndexError, TypeError):
+            uris = json.loads(row["workspace_uris"] or "[]")
+        except (ValueError, TypeError, RecursionError):
             continue
-        if isinstance(first, str) and first.startswith("file://"):
-            workspaces.setdefault(row["conversation_id"], unquote(urlparse(first).path))
+        first = uris[0] if isinstance(uris, list) and uris else None
+        if not isinstance(first, str) or not first.startswith("file://"):
+            continue
+        try:
+            path = urlparse(first).path
+        except ValueError:  # e.g. an unclosed "[" in the authority
+            continue
+        workspaces.setdefault(row["conversation_id"], unquote(path))
     return workspaces
 
 

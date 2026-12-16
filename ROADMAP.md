@@ -82,7 +82,11 @@ SQLite's. Size S.
 an object with a string `folder`. Antigravity decodes `history.jsonl` with
 `errors="replace"` and skips a record whose `conversationId` or `workspace` is
 not a string, which also closed a `TypeError` from a list-valued id that
-Hypothesis found. `tests/test_side_stores.py` draws any bytes or JSON for both.
+Hypothesis found. A `conversation_summaries.db` row is skipped unless its
+`workspace_uris` is a list led by a `file://` URI `urlparse` can read; a JSON
+object there raised `KeyError` and an unclosed `[` raised `ValueError`.
+`tests/test_side_stores.py` draws any bytes or JSON for the files and any column
+values for the rows.
 
 Two side stores are parsed without guarding their content.
 

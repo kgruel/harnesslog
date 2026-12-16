@@ -152,7 +152,6 @@ _workspace_uris = st.one_of(
 _conversation_id = st.one_of(st.none(), st.integers(), st.binary(max_size=4), st.sampled_from(["c2", "c3"]))
 
 
-@pytest.mark.xfail(strict=True, reason="a non-list workspace_uris raises KeyError; a bad file URI raises ValueError")
 @_SETTINGS
 @given(st.lists(st.tuples(_conversation_id | st.just("c1"), _workspace_uris), max_size=5))
 def test_any_antigravity_summaries_give_a_string_or_no_workspace(rows):

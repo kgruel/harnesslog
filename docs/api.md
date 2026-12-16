@@ -97,7 +97,7 @@ A record's address. `unit` is a decode-order ordinal and shifts when an earlier 
 
 Reads the source's bytes, its declared side inputs and its facts. `tz` is kept only for a local-time harness; `identity_path` defaults to `str(path.resolve())` for one. For a `lines=False` harness it reads nothing and returns `Bundle(harness, path)`.
 
-Raises `ValueError` for a local-time harness without `tz`; `OSError` from reading the primary file. Missing side files become `None`. Antigravity's fact readers return an empty value on `sqlite3.Error` (`decoders/antigravity_cli.py:563-564,708-709`), which includes a WAL-mode store in a directory it cannot write (NOW-2). They propagate `OSError` from a `history.jsonl` that exists but cannot be read (`:589-592`). Invalid bytes and non-string fields in it cost their line (NOW-3).
+Raises `ValueError` for a local-time harness without `tz`; `OSError` from reading the primary file. Missing side files become `None`. Antigravity's fact readers return an empty value on `sqlite3.Error` (`decoders/antigravity_cli.py:570-571,721-722`), which includes a WAL-mode store in a directory it cannot write (NOW-2). They propagate `OSError` from a `history.jsonl` that exists but cannot be read (`:602-605`). Invalid bytes and non-string fields in it cost their line, and a `conversation_summaries.db` row whose `workspace_uris` is not a list led by a readable `file://` URI costs its row (NOW-3).
 
 ### `read_side`
 

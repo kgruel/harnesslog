@@ -423,11 +423,12 @@ assert not Path("c").exists()  # and created nothing before the "#"
 
 **7. A malformed side store names no workspace.** VS Code's decoder reads the
 workspace's `workspace.json` itself (`decoders/vscode.py:702-719`), and
-Antigravity's facts read the root's shared `history.jsonl`. In 0.1.0 valid JSON
-of another shape raised `AttributeError` from `assemble`, and one invalid byte
-in `history.jsonl` made `open_file` and `Follower(...)` raise
-`UnicodeDecodeError` for every transcript under the root (NOW-3). Now the
-workspace is `None`, or comes from the lines that still parse. Surface a missing
+Antigravity's facts read the root's shared `history.jsonl` and
+`conversation_summaries.db`. In 0.1.0 valid JSON of another shape raised
+`AttributeError` from `assemble`, and one invalid byte in `history.jsonl`, or
+one summaries row whose `workspace_uris` was a JSON object, made `open_file` and
+`Follower(...)` raise for every transcript under the root (NOW-3). Now the
+workspace is `None`, or comes from the lines and rows that still parse. Surface a missing
 workspace yourself if it matters.
 
 ```python runnable
