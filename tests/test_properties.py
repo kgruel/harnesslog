@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
-from datetime import UTC, timedelta, timezone, tzinfo
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import PurePath
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -15,7 +15,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 import harnesslog as hl
-from harnesslog._lift import load_jsonl_text, parse_block
+from harnesslog._lift import load_jsonl_text, parse_block, to_utc
 from harnesslog.assembly import jsonl_units
 from harnesslog.decoders import HARNESSES
 from harnesslog.records import Disposition, Ignored, Malformed, PromptRec, Session, Unknown
@@ -396,3 +396,32 @@ def test_lift_parse_block_and_load_jsonl_text(s: str, lines: list[str]) -> None:
     assert parse_block(None).block_type == "unknown"
     parsed = load_jsonl_text("\n".join(lines))
     assert parsed == [{"a": 1}] * sum(ln == '{"a":1}' for ln in lines)
+
+
+_INSTANT = st.datetimes(min_value=datetime(2026, 1, 1), max_value=datetime(2027, 1, 1), timezones=st.just(UTC))
+_OFFSET = st.sampled_from([0, 60, -300, 330, 840, -720])  # minutes east of UTC
+_SPELLING = st.sampled_from(["seconds", "milliseconds", "microseconds"])
+_NEAR = st.timedeltas(min_value=timedelta(0), max_value=timedelta(hours=16))  # within one conversation
+
+
+def _stamp(instant, offset: int, spelling: str, z: bool) -> str:
+    text = instant.astimezone(timezone(timedelta(minutes=offset))).isoformat(timespec=spelling)
+    return text.replace("+00:00", "Z") if z and offset == 0 else text
+
+
+@pytest.mark.xfail(strict=True, reason="NOW-7: conversation bounds are ordered as strings")
+@_FAST
+@given(_INSTANT, st.lists(st.tuples(_NEAR, _OFFSET, _SPELLING, st.booleans()), min_size=1, max_size=5))
+def test_conversation_bounds_are_the_earliest_and_latest_instants(base, stamps):
+    """started_at and ended_at are the source strings naming the earliest and latest instants (NOW-7)."""
+    texts = [_stamp(base + near, offset, spelling, z) for near, offset, spelling, z in stamps]
+    data = b"".join(
+        (json.dumps({"type": "user", "sessionId": "s1", "uuid": f"u{i}", "timestamp": text,
+                     "message": {"role": "user", "content": f"m{i}"}}) + "\n").encode()
+        for i, text in enumerate(texts)
+    )
+    (conversation,) = hl.assemble(hl.Bundle.of(CLAUDE, "projects/p/s1.jsonl", data)).conversations
+    assert conversation.started_at in texts and conversation.ended_at in texts
+    instants = [to_utc(text) for text in texts]  # as written: a coarser spelling truncates
+    assert to_utc(conversation.started_at) == min(instants)
+    assert to_utc(conversation.ended_at) == max(instants)
