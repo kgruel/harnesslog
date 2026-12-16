@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+- Every `Harness.version` is 2: conversation bounds changed for every format
+  (below), so caches keyed on `cache_key` re-decode once.
+- Fixed: `started_at` and `ended_at` default to the event timestamps naming the
+  earliest and latest instants, kept as written. They were the string `min` and
+  `max`, wrong when a source mixes offsets or precision (ROADMAP NOW-7).
+- Fixed: a SQLite store path containing `#`, `?` or `%` is percent-encoded into
+  the read-only URI. SQLite opened, and created, the path before a `#` or `?`
+  (NOW-1).
+- Fixed: OpenCode's reader raises `AdapterParseError` naming the path for any
+  `sqlite3.Error`, including a file that is not a database and a WAL-mode
+  database in a directory SQLite cannot write. Both escaped `DecodeError`. The
+  `open_external_db` docstring no longer claims no `-wal`/`-shm` files are
+  created (NOW-2, in part; Antigravity's unreadable store is still open).
+- Fixed: a VS Code `workspace.json` that is not an object with a string
+  `folder`, and an Antigravity `history.jsonl` with invalid UTF-8 or non-string
+  `conversationId`/`workspace` fields, give no workspace from that line instead
+  of raising `AttributeError`, `UnicodeDecodeError` or `TypeError` (NOW-3).
+- Fixed: Claude Code no longer claims Antigravity transcripts or VS Code JSONL
+  sessions, and Codex CLI no longer claims Pi sessions. `tests/test_claims.py`
+  pins one claimant per harness layout over every default root (NOW-4).
+- `tests/test_invariants.py` compares the version pins with those at the last
+  release tag: a changed golden digest needs a greater `Harness.version`, and a
+  version never goes down. CI fetches full history for it (NOW-5).
+- `publish.yml` fails unless the tag is `v` plus `project.version` and
+  `__version__` equals it; with `skip-existing` a mismatched tag used to report
+  success without uploading.
+- Corrected source comments: `cache_key` equality leaves `lines["held"]` out,
+  and `Assembly.key` is None when the path names no one session (NOW-8).
 - Added `docs/guide.md` (adoption walkthrough, guarantees, integration seams,
   pitfalls), `docs/api.md` (`__all__` and the public submodule names) and
   `ROADMAP.md`. `tests/test_docs.py` runs every guide sample in order and fails

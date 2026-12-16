@@ -422,6 +422,10 @@ exported (`split_lines`, `Ledger` in `__all__`).
 
   Undecided: whether CI should run specs. Dropping `--fix` from `check` and adding
   `--error-on-warning` to CI closes the other gaps.
+- **Release guard.** Fixed, unreleased: `publish.yml` fails before building
+  unless the ref is `v` plus `project.version` and `__version__` equals it, and
+  `tests/test_invariants.py` keeps `__version__` equal to `project.version`.
+  `ci.yml` checks out with `fetch-depth: 0` for NOW-5.
 - **Python floor.** `requires-python >=3.12`. The non-agent consumer declares
   `>=3.11`, which matters only if it takes a runtime dependency. It does not.
 - **Publish state.** Verified: the `v0.1.0` tag is on the remote
