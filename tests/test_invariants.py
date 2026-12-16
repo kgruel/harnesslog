@@ -8,6 +8,7 @@ import hashlib
 import random
 import subprocess
 from collections import Counter
+from pathlib import Path
 
 import pytest
 from conftest import BY_NAME, GOLDEN_DIR, ROOT, golden_bundle, golden_cases
@@ -158,21 +159,21 @@ def stale_pins(released: Pins, current: Pins) -> list[str]:
     return stale
 
 
-def _git(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+def _git(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
 
 
-def released_pins() -> tuple[str, Pins]:
+def released_pins(root: Path = ROOT) -> tuple[str, Pins]:
     """The last release tag reachable from HEAD, and the PINS this file held there."""
-    if _git("rev-parse", "--is-inside-work-tree").returncode != 0:
+    if _git("rev-parse", "--is-inside-work-tree", cwd=root).returncode != 0:
         pytest.skip("not a git checkout (an sdist): no release to compare the pins with")
-    described = _git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD")
+    described = _git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD", cwd=root)
     assert described.returncode == 0, (
         f"no release tag reachable from HEAD ({described.stderr.strip()}). "
         "CI must check out history and tags: actions/checkout with fetch-depth: 0"
     )
     tag = described.stdout.strip()
-    source = _git("show", f"{tag}:tests/test_invariants.py")
+    source = _git("show", f"{tag}:tests/test_invariants.py", cwd=root)
     assert source.returncode == 0, source.stderr
     for node in ast.parse(source.stdout).body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "PINS" for t in node.targets):
@@ -184,6 +185,23 @@ def test_golden_output_changes_only_with_a_version_bump_since_the_last_release()
     """NOW-5: PINS can be edited as easily as a decoder, so compare it with the released PINS."""
     tag, released = released_pins()
     assert stale_pins(released, PINS) == [], f"bump Harness.version: golden output changed since {tag}"
+
+
+def _release(repo: Path, pins: Pins, tag: str) -> None:
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "test_invariants.py").write_text(f"PINS = {pins!r}\n")
+    for args in (("add", "-A"), ("commit", "-q", "-m", tag), ("tag", tag)):
+        run = _git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args, cwd=repo)
+        assert run.returncode == 0, run.stderr
+
+
+@pytest.mark.xfail(strict=True, reason="at a release commit, git describe names HEAD's own tag")
+def test_a_release_commit_compares_its_pins_with_the_release_before_it(tmp_path):
+    """publish.yml runs CI on the commit it tags: HEAD's own tag would compare PINS with itself."""
+    assert _git("init", "-q", cwd=tmp_path).returncode == 0
+    _release(tmp_path, {"aider": (1, "aaaa")}, "v0.1.0")
+    _release(tmp_path, {"aider": (1, "bbbb")}, "v0.2.0")
+    assert released_pins(tmp_path) == ("v0.1.0", {"aider": (1, "aaaa")})
 
 
 _digests = st.text("0123456789abcdef", min_size=4, max_size=4)
