@@ -88,6 +88,8 @@ LOCAL_PATH = re.compile(r"/(?:home|Users)/|/scratchpad\b|\bscratchpad/")
 
 
 def test_no_markdown_file_names_a_local_path():
+    if subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT, capture_output=True).returncode != 0:
+        pytest.skip("not a git checkout (an sdist): no tracked files to enumerate")
     git = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"]
     out = subprocess.run(git, cwd=ROOT, capture_output=True, text=True, check=True).stdout
     listed = [p for p in out.split("\0") if p]
@@ -97,7 +99,6 @@ def test_no_markdown_file_names_a_local_path():
     assert not found, f"absolute home-directory or scratchpad path in Markdown: {found}"
 
 
-@pytest.mark.xfail(strict=True, reason="git ls-files raises CalledProcessError outside a git checkout")
 def test_the_local_path_check_skips_outside_a_git_checkout(tmp_path, monkeypatch):
     """An unpacked sdist ships this file and the Markdown but no .git."""
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
