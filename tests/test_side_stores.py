@@ -137,3 +137,38 @@ def test_any_antigravity_history_gives_a_string_or_no_workspace(lines):
         workspace = open_file(ANTIGRAVITY, step).facts["workspace"]
         assert workspace is None or isinstance(workspace, str)
         assert Follower(ANTIGRAVITY, step).bundle.facts["workspace"] == workspace
+
+
+_uri = st.sampled_from(["file:///w", "file://[x/y", "file://", "http://h/p", "", "file:///a%20b"])
+_workspace_uris = st.one_of(
+    st.none(),
+    st.integers(),
+    st.floats(allow_nan=False),
+    st.binary(max_size=20),
+    st.text(max_size=20),
+    _json.map(json.dumps),
+    st.lists(_uri | _json, max_size=3).map(json.dumps),
+)
+_conversation_id = st.one_of(st.none(), st.integers(), st.binary(max_size=4), st.sampled_from(["c2", "c3"]))
+
+
+@pytest.mark.xfail(strict=True, reason="a non-list workspace_uris raises KeyError; a bad file URI raises ValueError")
+@_SETTINGS
+@given(st.lists(st.tuples(_conversation_id | st.just("c1"), _workspace_uris), max_size=5))
+def test_any_antigravity_summaries_give_a_string_or_no_workspace(rows):
+    """conversation_summaries.db is shared by the root: a bad row costs that row, not the store (NOW-3)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "agroot"
+        step = root / "brain" / "c1" / ".system_generated" / "logs" / "transcript_full.jsonl"
+        step.parent.mkdir(parents=True)
+        step.write_bytes(b'{"step_index": 0}\n')
+        conn = sqlite3.connect(root / "conversation_summaries.db")
+        conn.execute("CREATE TABLE conversation_summaries (conversation_id, workspace_uris)")
+        conn.executemany("INSERT INTO conversation_summaries VALUES (?, ?)", [*rows, ("c1", '["file:///w"]')])
+        conn.commit()
+        conn.close()
+        workspace = open_file(ANTIGRAVITY, step).facts["workspace"]
+        if all(cid != "c1" for cid, _ in rows):
+            assert workspace == "/w"  # the rows before it, for other conversations, cost nothing
+        assert workspace is None or isinstance(workspace, str)
+        assert Follower(ANTIGRAVITY, step).bundle.facts["workspace"] == workspace
