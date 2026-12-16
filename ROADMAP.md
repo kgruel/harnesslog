@@ -203,6 +203,9 @@ string. This changes output for every format, so bump each `Harness.version`
 
 ### NOW-8. Source comments contradict the code
 
+**Fixed, unreleased.** The three comments below now say what the code does. No
+test pins comment text.
+
 DESIGN.md and README.md are corrected in place. These comments are in `src/`,
 which a documentation change does not touch. All verified here.
 

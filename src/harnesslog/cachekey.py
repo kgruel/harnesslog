@@ -1,8 +1,9 @@
 """The inputs a decode reads, and a cache key over them.
 
 New in harnesslog (siftd has no cache key). A consumer that keeps decoded
-output keys it on :func:`cache_key`: equal keys mean equal output of
-:func:`harnesslog.assemble`. The key's preimage carries :data:`IR_VERSION`, each
+output keys it on :func:`cache_key`: equal keys mean equal conversations from
+:func:`harnesslog.assemble`, and an equal ledger except ``lines["held"]`` (the
+held tail is not an input). The key's preimage carries :data:`IR_VERSION`, each
 harness's ``version``, every input :func:`inputs` names, the path and the
 session key it carries, the identity path and the zone (:func:`zone`), under its
 own label and rule version.
@@ -82,7 +83,10 @@ class NotCacheable(DecodeError):
 
 
 def cache_key(bundle: Bundle) -> str:
-    """A key for a cache of ``assemble(bundle)``: equal keys mean equal output.
+    """A key for a cache of ``assemble(bundle)``: equal keys mean equal conversations.
+
+    The ledgers of two bundles with one key may differ in ``lines["held"]``:
+    an unterminated tail is held, and is not an input.
 
     The preimage names everything a decode reads: the inputs (see
     :func:`inputs`), the path it parses (with the session key the path

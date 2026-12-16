@@ -192,7 +192,8 @@ class Ledger:
 class Assembly:
     conversations: list[Conversation]
     ledger: Ledger
-    #: The session key the source's path carries (None for a container, or when assembled without a bundle).
+    #: The session key the source's path carries: None when the path names no one session (Aider, OpenCode),
+    #: or when assembled without a bundle.
     key: SessionKey | None = None
 
     @property

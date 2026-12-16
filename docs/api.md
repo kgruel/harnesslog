@@ -158,7 +158,7 @@ Guarantees: `ledger.records == ledger.disposed`; the line kinds other than `held
 
 ### `Assembly`
 
-`@dataclass Assembly(conversations: list[Conversation], ledger: Ledger, key: SessionKey | None = None)` (`assembly.py:191-209`). `key` is the path's session key: `None` for Aider and OpenCode, set for Antigravity although it is a container (the comment at `assembly.py:195` says otherwise; NOW-8). `key_disagreements -> list[str]`: ids of conversations whose stated key differs from `key`.
+`@dataclass Assembly(conversations: list[Conversation], ledger: Ledger, key: SessionKey | None = None)` (`assembly.py:191-209`). `key` is the path's session key: `None` for Aider and OpenCode, set for Antigravity although it is a container (NOW-8 corrected the comment that said otherwise). `key_disagreements -> list[str]`: ids of conversations whose stated key differs from `key`.
 
 ### `Ledger`
 
@@ -172,7 +172,7 @@ Guarantees: `ledger.records == ledger.disposed`; the line kinds other than `held
 
 Raises `NotCacheable` for a `lines=False` harness; `ValueError` for a local-time bundle without `tz`, or a zone `zone()` cannot name.
 
-DESIGN.md claims that equal keys give equal `conversations` and an equal ledger except `lines["held"]`. The tests pin that the key changes with each input it names and ignores the held tail (`tests/test_properties.py:242-274`). No test checks the implication. Across releases it rests on `Harness.version` bumps, which the tests force for golden output only (NOW-5). The docstring's "equal keys mean equal output" overclaims (NOW-8).
+DESIGN.md claims that equal keys give equal `conversations` and an equal ledger except `lines["held"]`. The tests pin that the key changes with each input it names and ignores the held tail (`tests/test_properties.py:242-274`). No test checks the implication. Across releases it rests on `Harness.version` bumps, which the tests force for golden output only (NOW-5). The docstrings say the same since NOW-8.
 
 ### `inputs`
 
