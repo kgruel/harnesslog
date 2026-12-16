@@ -11,11 +11,12 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+import pytest
 from conftest import BY_NAME
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from harnesslog import assemble, open_file
+from harnesslog import DecodeError, assemble, open_file
 
 OPENCODE = BY_NAME["opencode"]
 
@@ -56,3 +57,33 @@ def test_an_opencode_store_reads_under_any_directory_name_and_creates_no_file(na
         os.replace(db, renamed)
         assert OPENCODE.claims(renamed)
         assert _files(root) == (before - {db.relative_to(root)}) | {renamed.relative_to(root)}
+
+
+_SQLITE_HEADER = b"SQLite format 3\x00"
+_not_quite_sqlite = st.one_of(st.binary(max_size=200), st.binary(max_size=200).map(_SQLITE_HEADER.__add__))
+
+
+@pytest.mark.xfail(strict=True, reason="NOW-2: sqlite3.Error escapes OpenCode's reader outside DecodeError")
+@_SETTINGS
+@given(_not_quite_sqlite)
+def test_an_opencode_store_that_is_not_a_database_raises_a_decode_error(data):
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "opencode.db"
+        db.write_bytes(data)
+        try:
+            assemble(open_file(OPENCODE, db))
+        except DecodeError:
+            pass
+
+
+@pytest.mark.xfail(strict=True, reason="NOW-2: a read-only directory raises sqlite3.OperationalError")
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a directory this user cannot write")
+def test_a_wal_store_in_a_read_only_directory_raises_a_decode_error(tmp_path):
+    db = tmp_path / "ro" / "opencode.db"
+    _opencode_db(db, wal=True)
+    db.parent.chmod(0o555)
+    try:
+        with pytest.raises(DecodeError, match="opencode.db"):
+            assemble(open_file(OPENCODE, db))
+    finally:
+        db.parent.chmod(0o755)
