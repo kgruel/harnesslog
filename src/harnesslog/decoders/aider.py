@@ -38,6 +38,8 @@ from harnesslog.lines import Line
 from harnesslog.records import Ignored, PatchRec, PromptRec, Record, ResponseRec, Session, Unknown, UsageRec
 from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 
+__all__ = ["HARNESS"]
+
 NAME = "aider"
 DEFAULT_LOCATIONS = ["~/.aider"]
 

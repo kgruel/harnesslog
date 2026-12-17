@@ -38,6 +38,8 @@ from harnesslog.tree import (
     Usage,
 )
 
+__all__ = ["HARNESS"]
+
 NAME = "copilot_cli"
 
 if copilot_home := os.environ.get("COPILOT_HOME"):

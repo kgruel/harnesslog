@@ -20,13 +20,19 @@ uv add harnesslog    # or: pip install harnesslog
 
 ## Example
 
-```python
+```python runnable
+import json
 from pathlib import Path
 
 from harnesslog import Follower, assemble, open_file, records
 from harnesslog.decoders.claude_code import HARNESS
 
-path = Path("~/.claude/projects/-home-me-proj/0a1b.jsonl").expanduser()
+# Claude Code writes ~/.claude/projects/<project>/<session>.jsonl. Write a one-line log to read.
+path = Path("projects/-work-proj/0a1b.jsonl")
+path.parent.mkdir(parents=True)
+unit = {"type": "user", "sessionId": "0a1b", "uuid": "u1", "timestamp": "2026-12-07T10:00:00Z",
+        "message": {"role": "user", "content": "list the files"}}
+path.write_text(json.dumps(unit) + "\n")
 
 bundle = open_file(HARNESS, path)
 for at, record, line in records(bundle):
@@ -41,10 +47,10 @@ new_records, reset = tail.poll()
 
 ## Documentation
 
-- [Guide](https://github.com/kgruel/harnesslog/blob/main/docs/guide.md): how to decode, tail, key, and cache.
-- [API reference](https://github.com/kgruel/harnesslog/blob/main/docs/api.md): every public name, with the supported formats.
-- [DESIGN.md](https://github.com/kgruel/harnesslog/blob/main/DESIGN.md): invariants, addressing, cache keys, and why.
-- [ROADMAP.md](https://github.com/kgruel/harnesslog/blob/main/ROADMAP.md): open items and non-goals.
-- [CHANGELOG.md](https://github.com/kgruel/harnesslog/blob/main/CHANGELOG.md): release history.
+- [Guide](https://github.com/kgruel/harnesslog/blob/v0.1.0/docs/guide.md): how to decode, tail, key, and cache.
+- [API reference](https://github.com/kgruel/harnesslog/blob/v0.1.0/docs/api.md): every public name, with the supported formats.
+- [DESIGN.md](https://github.com/kgruel/harnesslog/blob/v0.1.0/DESIGN.md): invariants, addressing, cache keys, and why.
+- [ROADMAP.md](https://github.com/kgruel/harnesslog/blob/v0.1.0/ROADMAP.md): open items and non-goals.
+- [CHANGELOG.md](https://github.com/kgruel/harnesslog/blob/v0.1.0/CHANGELOG.md): release history.
 
-MIT. See [LICENSE](https://github.com/kgruel/harnesslog/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/kgruel/harnesslog/blob/v0.1.0/LICENSE).

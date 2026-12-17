@@ -28,6 +28,8 @@ from harnesslog.records import (
 )
 from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 
+__all__ = ["HARNESS"]
+
 NAME = "codex_cli"
 DEFAULT_LOCATIONS = ["~/.codex/sessions"]
 

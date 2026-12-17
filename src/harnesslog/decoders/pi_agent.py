@@ -26,6 +26,8 @@ from harnesslog.records import (
 )
 from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 
+__all__ = ["HARNESS"]
+
 NAME = "pi_agent"
 DEFAULT_LOCATIONS = ["~/.pi/agent/sessions"]
 

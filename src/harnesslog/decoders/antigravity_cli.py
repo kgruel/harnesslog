@@ -89,6 +89,8 @@ from harnesslog.records import (
 )
 from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 
+__all__ = ["HARNESS"]
+
 if TYPE_CHECKING:
     from harnesslog.edge import SideCache
 

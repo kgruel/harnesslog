@@ -33,6 +33,8 @@ from harnesslog.records import (
 )
 from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 
+__all__ = ["HARNESS"]
+
 NAME = "claude_code"
 DEFAULT_LOCATIONS = ["~/.config/claude/projects", "~/.claude/projects"]
 

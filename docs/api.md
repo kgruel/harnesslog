@@ -1,9 +1,11 @@
 # API reference
 
-The contract is the package's `__all__` plus the submodule entries below.
-`tests/test_docs.py` fails when `__all__` and this page disagree, and when a
-submodule entry stops resolving. [DESIGN.md](../DESIGN.md) explains the rules
-behind these names, and the [guide](guide.md) shows them in use.
+The contract is the package's `__all__` plus the submodule entries below. Each
+public name, method and property has its own heading, and a submodule's names
+are qualified with the module path. `tests/test_docs.py` fails when a public
+name has no heading, or a heading names nothing public.
+[DESIGN.md](../DESIGN.md) explains the rules behind these names, and the
+[guide](guide.md) shows them in use.
 
 The library's own exceptions derive from `DecodeError`. A bad caller argument
 raises `ValueError`. Reading a primary file raises `OSError`.
@@ -53,7 +55,13 @@ Compares by field. Not hashable. Construction validates nothing.
 
 ### `Decoder`
 
-`Protocol` with `decode(unit) -> list[Record]` and, optionally, `finish() -> list[Record]`. May keep state between units. `finish()` runs only in `records`/`decode`/`assemble`, never under a `Follower`.
+`Protocol`. Turns one raw unit into the records it means. May keep state between units.
+
+#### `Decoder.decode`
+
+`decode(unit) -> list[Record]`. The records of one unit, in order.
+
+A decoder may also define `finish() -> list[Record]`, for what only the end of the stream can produce. It runs only in `records`/`decode`/`assemble`, never under a `Follower`.
 
 ### `SessionKey`
 
@@ -65,8 +73,13 @@ Compares by field. Not hashable. Construction validates nothing.
 
 Everything one decode may read. `held` is the unterminated tail. `side` maps declared roles to contents, `None` for an absent file. Construction validates nothing: a local-time bundle without `tz` fails later, in `records`, `assemble`, or `cache_key`.
 
-- `Bundle.of(harness, path, data=b"", **kw) -> Bundle`: splits `data` with `split_lines`. `kw` passes the other fields. No filesystem access.
-- `bundle.key -> SessionKey | None`: `harness.key(path)`.
+#### `Bundle.of`
+
+`Bundle.of(harness, path, data=b"", **kw) -> Bundle`. Splits `data` with `split_lines`. `kw` passes the other fields. No filesystem access.
+
+#### `Bundle.key`
+
+`bundle.key -> SessionKey | None`. `harness.key(path)`.
 
 ### `Line`
 
@@ -104,20 +117,35 @@ Raises `ValueError` for a local-time harness without `tz`, and `OSError` from th
 
 ### `SideCache`
 
-`SideCache()`; `get(kind: str, path: Path, load: Callable[[Path], T], *, also: Iterable[PurePath] = ()) -> T`.
+`SideCache()`. No locking. Entries are never evicted.
 
-Returns the memoized `load(path)` while `(st_ino, st_size, st_mtime_ns)` of `path` and every `also` file is unchanged. No locking. Entries are never evicted.
+#### `SideCache.get`
+
+`get(kind: str, path: Path, load: Callable[[Path], T], *, also: Iterable[PurePath] = ()) -> T`.
+
+Returns the memoized `load(path)` while `(st_ino, st_size, st_mtime_ns)` of `path` and every `also` file is unchanged.
 
 ### `Follower`
 
 `Follower(harness, path, *, since=1, from_end=False, cursor=None, tz=None, cache=None)`.
 
-- `poll() -> tuple[list[tuple[At, Record, Line | None]], bool]`: records of lines completed since the last poll, and `reset`. Returns `([], reset)` when the file is absent or unreadable.
-- `cursor -> Cursor`: position through the last complete line.
-- `bundle -> Bundle`: path, side inputs, facts, and zone of the current decode, with no lines.
-- `deleted -> bool`: a previously seen file was absent on the last poll.
-
 Raises `ValueError` in the constructor when the harness is not `lines and unit_per_line`, a local-time harness has no `tz`, `since < 1`, two of `since`, `from_end`, and `cursor` are given, or the cursor is inconsistent. The constructor and `poll` raise what `read_facts` raises, and `poll` raises decoder errors. [Live tailing](../DESIGN.md#live-tailing) gives the reset, resume, and identity rules.
+
+#### `Follower.poll`
+
+`poll() -> tuple[list[tuple[At, Record, Line | None]], bool]`. Records of lines completed since the last poll, and `reset`. Returns `([], reset)` when the file is absent or unreadable.
+
+#### `Follower.cursor`
+
+`cursor -> Cursor`. Position through the last complete line.
+
+#### `Follower.bundle`
+
+`bundle -> Bundle`. Path, side inputs, facts, and zone of the current decode, with no lines.
+
+#### `Follower.deleted`
+
+`deleted -> bool`. A previously seen file was absent on the last poll.
 
 ### `Cursor`
 
@@ -143,17 +171,45 @@ Raises `ValueError` for a missing zone. `AssemblyError` for a decoder that retur
 
 ### `Assembler`
 
-`Assembler(harness: HarnessInfo, *, default_session: Session | None = None)`; `feed(rec)`; `finish() -> Assembly`; attributes `ledger`, `conversations`. One per source, for records you filtered or produced. `finish()` raises `AssemblyError` as `assemble` does, and leaves `Assembly.key` as `None`.
+`Assembler(harness: HarnessInfo, *, default_session: Session | None = None)`, with attributes `ledger` and `conversations`. One per source, for records you filtered or produced.
+
+#### `Assembler.feed`
+
+`feed(rec)`. Places one record.
+
+#### `Assembler.finish`
+
+`finish() -> Assembly`. Raises `AssemblyError` as `assemble` does, and leaves `Assembly.key` as `None`.
 
 ### `Assembly`
 
-`@dataclass Assembly(conversations: list[Conversation], ledger: Ledger, key: SessionKey | None = None)`. `key` is the path's session key, `None` for Aider and OpenCode. `key_disagreements -> list[str]`: ids of conversations whose stated key differs from `key`.
+`@dataclass Assembly(conversations: list[Conversation], ledger: Ledger, key: SessionKey | None = None)`. `key` is the path's session key, `None` for Aider and OpenCode.
+
+#### `Assembly.key_disagreements`
+
+`key_disagreements -> list[str]`. Ids of conversations whose stated key differs from `key`.
 
 ### `Ledger`
 
 `@dataclass Ledger(units=0, records=0, dispositions=Counter(), reasons=Counter(), synthesized=0, empty_conversations=0, lines=Counter(), inputs=())`.
 
-`dispositions` counts `(record type name, Disposition)`. `reasons` counts `(Disposition, reason)` for `IGNORED`, `UNKNOWN`, and `ORPHAN`. `lines` kinds: `unit`, `malformed`, `erased`, `blank`, `continued`, `unread`, `held`. `inputs` is `inputs(bundle)`. Methods: `record(rec, disposition, reason=None)`, `count(disposition) -> int`, `disposed -> int`, `merge(other)`. `merge` adds counts and keeps `inputs` unchanged.
+`dispositions` counts `(record type name, Disposition)`. `reasons` counts `(Disposition, reason)` for `IGNORED`, `UNKNOWN`, and `ORPHAN`. `lines` kinds: `unit`, `malformed`, `erased`, `blank`, `continued`, `unread`, `held`. `inputs` is `inputs(bundle)`.
+
+#### `Ledger.record`
+
+`record(rec, disposition, reason=None)`. Counts one record under `(type name, disposition)`, and `reason` when given.
+
+#### `Ledger.count`
+
+`count(disposition) -> int`. Records with that disposition.
+
+#### `Ledger.disposed`
+
+`disposed -> int`. Records with any disposition.
+
+#### `Ledger.merge`
+
+`merge(other)`. Adds `other`'s counts and keeps `inputs` unchanged.
 
 ### `cache_key`
 
@@ -207,71 +263,71 @@ Raises `NotCacheable` for a `lines=False` harness, and `ValueError` for a local-
 
 What a decoder emits. Import names from the module (`from harnesslog.records import Session`): `harnesslog.records` as a package attribute is the function `records` (LATER-7). Record classes are `@dataclass(frozen=True, kw_only=True)`. [Assembly placement rules](../DESIGN.md#assembly-placement-rules) says where each record goes.
 
-### `Record`
+### `harnesslog.records.Record`
 
 The union of the twelve record types below, excluding `Malformed`.
 
-### `Disposition`
+### `harnesslog.records.Disposition`
 
 `StrEnum`: `EVENT`, `MERGE`, `PATCH`, `LINEAGE`, `META`, `IGNORED`, `ORPHAN`, `UNKNOWN`.
 
-### `Session`
+### `harnesslog.records.Session`
 
 `Session(external_id, started_at=None, ended_at=None, infer_end=True, workspace_path=None, branch=None, attributes={}, superseded_external_ids=(), inherited_external_ids=())`. Opens or names a conversation. A different `external_id` closes the current one. `infer_end=False` stops `ended_at` being inferred from event times, so it stays `None` unless a `Session` states it. `superseded_external_ids` and `inherited_external_ids` accumulate onto the conversation's fields of the same names.
 
-### `Meta`
+### `harnesslog.records.Meta`
 
 `Meta(at=None, workspace_path=None, branch=None, model=None, provider=None, attributes={})`. Workspace and branch: first wins. Model and provider: context for later responses.
 
-### `PromptRec`
+### `harnesslog.records.PromptRec`
 
 `PromptRec(at, content=[], external_id=None, key=None)`.
 
-### `ResponseRec`
+### `harnesslog.records.ResponseRec`
 
 `ResponseRec(at, content=[], external_id=None, key=None, model=None, provider=None, usage=None, usage_details={}, attributes={})`. `usage` is a snapshot. Chunks sharing `key` merge.
 
-### `ToolCallRec`
+### `harnesslog.records.ToolCallRec`
 
 `ToolCallRec(at, name, input, call_id=None, parent_key=None, attributes={})`.
 
-### `ToolResultRec`
+### `harnesslog.records.ToolResultRec`
 
 `ToolResultRec(at, call_id, result, status="success", attributes={}, final=True)`. Paired by `call_id` wherever the call appears.
 
-### `UsageRec`
+### `harnesslog.records.UsageRec`
 
 `UsageRec(at, usage, usage_details={}, target_key=None)`. An increment. Increments sum.
 
-### `SessionUsageRec`
+### `harnesslog.records.SessionUsageRec`
 
 `SessionUsageRec(totals: list[SessionModelUsage])`. The latest replaces earlier ones.
 
-### `PatchRec`
+### `harnesslog.records.PatchRec`
 
 `PatchRec(at, attributes, target_key=None)`. Late response attributes. The later value wins.
 
-### `LineageRec`
+### `harnesslog.records.LineageRec`
 
 `LineageRec(at, kind, parent, anchor=None)`. `kind`: `subagent`, `fork`, `resume`, `branch`.
 
-### `Ignored`
+### `harnesslog.records.Ignored`
 
 `Ignored(reason)`. Not stored, and counted by reason.
 
-### `Unknown`
+### `harnesslog.records.Unknown`
 
 `Unknown(reason="unrecognized")`. Not recognized, and counted.
 
-### `Malformed`
+### `harnesslog.records.Malformed`
 
 `@dataclass(frozen=True) Malformed(line: int, error: str)`. A reader's unit for an unparseable line. It becomes `Unknown(reason="malformed")` without reaching the decoder.
 
-### `CONTENT_REVISION_ATTRIBUTE`
+### `harnesslog.records.CONTENT_REVISION_ATTRIBUTE`
 
 `"content.revision"`. A conversation attribute a caller's ingest reads.
 
-### `CONTENT_SOURCE_ATTRIBUTE`
+### `harnesslog.records.CONTENT_SOURCE_ATTRIBUTE`
 
 `"content.source"`. Set by the consumer's ingest, not by a decoder.
 
@@ -279,7 +335,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 The assembled tree. Mutable dataclasses except `SessionModelUsage` and `Lineage`. Nodes carry no `At` (NEXT-3).
 
-### `Conversation`
+### `harnesslog.tree.Conversation`
 
 `Conversation(external_id, harness: HarnessInfo, started_at: str, prompts=[], workspace_path=None, branch=None, ended_at=None, attributes={}, superseded_external_ids=(), inherited_external_ids=(), lineage=(), *, preamble=[], session_usage=[])`. `preamble` and `session_usage` are keyword-only fields, so they come last. `preamble` holds responses that arrived before any prompt.
 
@@ -287,71 +343,71 @@ The assembled tree. Mutable dataclasses except `SessionModelUsage` and `Lineage`
 
 `inherited_external_ids` are ids it was stored under that are another conversation's own id too, such as a forked Codex file an earlier version named by the parent id it restates. A fork holds its parent's prompts, so containment cannot tell the two rows apart: adopt a row under one only when it begins when this conversation begins.
 
-### `Conversation.turn_count`
+#### `harnesslog.tree.Conversation.turn_count`
 
 Property: `len(prompts)`, plus 1 when there is a preamble.
 
-### `Conversation.parent`
+#### `harnesslog.tree.Conversation.parent`
 
 `parent(kind: str) -> Lineage | None`.
 
-### `Prompt`
+### `harnesslog.tree.Prompt`
 
 `Prompt(timestamp, content=[], responses=[], external_id=None, sequence=None)`.
 
-### `Response`
+### `harnesslog.tree.Response`
 
 `Response(timestamp, content=[], tool_calls=[], usage=None, model=None, provider=None, external_id=None, attributes={}, sequence=None)`.
 
-### `ToolCall`
+### `harnesslog.tree.ToolCall`
 
 `ToolCall(tool_name, input, result=None, status="pending", external_id=None, timestamp=None, attributes={}, sequence=None)`. The assembler adds `attributes["completed_at"]` when the result is dated: UTC ISO 8601, or the source's string when it does not parse. A call that starts work whose result arrives through later calls carries `attributes["background_task_id"]`, the same value on every call of that operation: Claude Code's backgrounded Bash and its output reads, Antigravity's backgrounded command.
 
-### `ContentBlock`
+### `harnesslog.tree.ContentBlock`
 
 `ContentBlock(block_type: str, content: dict)`.
 
-### `Usage`
+### `harnesslog.tree.Usage`
 
 `Usage(input_tokens=None, output_tokens=None)`.
 
-### `SessionModelUsage`
+### `harnesslog.tree.SessionModelUsage`
 
 `@dataclass(frozen=True) SessionModelUsage(model, input_tokens=None, output_tokens=None, cache_read_tokens=None, cache_creation_tokens=None)`. Raises `ValueError` for a blank model or a negative or non-int count.
 
-### `HarnessInfo`
+### `harnesslog.tree.HarnessInfo`
 
 `HarnessInfo(name, source=None, log_format=None, display_name=None)`.
 
-### `Lineage`
+### `harnesslog.tree.Lineage`
 
 `@dataclass(frozen=True) Lineage(kind, parent, anchor=None)`.
 
-### `CONTAINMENT_KINDS`
+### `harnesslog.tree.CONTAINMENT_KINDS`
 
 `frozenset({"subagent"})`: lineage kinds that say where a conversation ran.
 
-### `BILLED_MODEL_ATTRIBUTE`
+### `harnesslog.tree.BILLED_MODEL_ATTRIBUTE`
 
 `"usage.billed_model"`.
 
-### `UNALLOCATED_MODEL_USAGE_ATTRIBUTE`
+### `harnesslog.tree.UNALLOCATED_MODEL_USAGE_ATTRIBUTE`
 
 `"usage.unallocated_model_totals"`.
 
-### `SESSION_COVERED_RESPONSE_ATTRIBUTE`
+### `harnesslog.tree.SESSION_COVERED_RESPONSE_ATTRIBUTE`
 
 `"usage.covered_by_session"`.
 
-### `UNALLOCATED_SESSION_USAGE_ATTRIBUTE`
+### `harnesslog.tree.UNALLOCATED_SESSION_USAGE_ATTRIBUTE`
 
 `"usage.unallocated_session_usage"`.
 
-### `MERGED_EXTERNAL_IDS_ATTRIBUTE`
+### `harnesslog.tree.MERGED_EXTERNAL_IDS_ATTRIBUTE`
 
 `"merged_external_ids"`: JSON list of later chunks' ids merged into a response.
 
-### `CALL_OCCURRENCE_ATTRIBUTE`
+### `harnesslog.tree.CALL_OCCURRENCE_ATTRIBUTE`
 
 `"call_occurrence"`: rank of a call that reuses an earlier `call_id`. Its `external_id` is `<id>:<rank>`.
 
@@ -359,59 +415,60 @@ Property: `len(prompts)`, plus 1 when there is a preamble.
 
 Importable, not in `__all__`. No compatibility promise.
 
-### `stated_key`
+### `harnesslog.assembly.stated_key`
 
 `stated_key(external_id: str) -> SessionKey`. Parses `<harness>::<sid>`, or `<harness>::<session>::agent::<agent>` to sid `<session>.<agent>` with parent `<session>` (NEXT-4).
 
-### `read_jsonl`
+### `harnesslog.assembly.read_jsonl`
 
 `read_jsonl(bundle) -> Iterator[tuple[Line, dict | Malformed]]`. `jsonl_units(bundle.lines)`.
 
-### `jsonl_units`
+### `harnesslog.assembly.jsonl_units`
 
 `jsonl_units(lines) -> Iterator[tuple[Line, dict | Malformed]]`. Skips erased and blank lines. A line that is not UTF-8, not JSON, or not an object is `Malformed`.
 
 ## Module `harnesslog.decoders`
 
-Eight modules, each defining `HARNESS`. Everything else in them is internal.
+Eight modules, each defining `HARNESS`. A module's `__all__` names its public
+entries below. Everything else in them is internal.
 
-### `HARNESSES`
+### `harnesslog.decoders.HARNESSES`
 
 Tuple in this order: `claude_code`, `codex_cli`, `pi_agent`, `antigravity_cli`, `aider`, `opencode`, `vscode`, `copilot_cli`. Not a registry, and not a classifier order, because claims overlap ([Local invariants](../DESIGN.md#local-invariants)).
 
-### `claude_code.HARNESS`
+### `harnesslog.decoders.claude_code.HARNESS`
 
 Side input `meta`: `<stem>.meta.json`, which only a sub-agent's log has.
 
-### `codex_cli.HARNESS`
+### `harnesslog.decoders.codex_cli.HARNESS`
 
-### `pi_agent.HARNESS`
+### `harnesslog.decoders.pi_agent.HARNESS`
 
-### `antigravity_cli.HARNESS`
+### `harnesslog.decoders.antigravity_cli.HARNESS`
 
 Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's SQLite stores and `history.jsonl`. The fact readers return an empty value on `sqlite3.Error`, propagate `OSError` from an unreadable `history.jsonl`, and skip a bad line or row.
 
-### `aider.HARNESS`
+### `harnesslog.decoders.aider.HARNESS`
 
 `local_time`, not `unit_per_line`, and `key` is `None`.
 
-### `opencode.HARNESS`
+### `harnesslog.decoders.opencode.HARNESS`
 
 `lines=False`: the decoder opens the database.
 
-### `opencode.change_paths`
+### `harnesslog.decoders.opencode.change_paths`
 
 `change_paths(path) -> tuple[PurePath, ...]`: the database and its `-wal`, whose change means the database may have changed.
 
-### `vscode.HARNESS`
+### `harnesslog.decoders.vscode.HARNESS`
 
 `lines=False`. Reads `workspace.json` two directories up.
 
-### `vscode.read_lenient`
+### `harnesslog.decoders.vscode.read_lenient`
 
 `read_lenient(bundle) -> Iterator[tuple[Line | None, object]]`. Yields `(None, unit)` pairs for `decode`. An unparseable line or file becomes `Malformed`. For a session still being written.
 
-### `copilot_cli.HARNESS`
+### `harnesslog.decoders.copilot_cli.HARNESS`
 
 ### Formats and default roots
 

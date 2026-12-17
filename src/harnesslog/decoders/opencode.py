@@ -40,6 +40,8 @@ from harnesslog.records import (
 )
 from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 
+__all__ = ["HARNESS", "change_paths"]
+
 NAME = "opencode"
 DEFAULT_LOCATIONS = ["~/.local/share/opencode"]
 

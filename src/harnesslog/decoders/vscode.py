@@ -53,6 +53,8 @@ from harnesslog.tree import (
     Usage,
 )
 
+__all__ = ["HARNESS", "read_lenient"]
+
 NAME = "vscode"
 HARNESS_SOURCE = "multi"
 HARNESS_LOG_FORMAT = "json"
