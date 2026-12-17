@@ -216,6 +216,12 @@ def test_the_fence_reader_finds_indented_tilde_and_long_fences() -> None:
     assert _outside_fences(text).splitlines()[3] == ""
 
 
+def test_blanking_a_fence_keeps_the_line_after_it() -> None:
+    """An empty fence and a fence holding one blank line differ by one line."""
+    text = "```\n```\nafter\n```\n\n```\nafter too\n"
+    assert _outside_fences(text).splitlines() == ["", "", "after", "", "", "", "after too"]
+
+
 @pytest.mark.parametrize("doc", SAMPLED)
 def test_every_python_fence_is_marked(doc: str) -> None:
     fences = _python_fences(_read(ROOT, doc))
