@@ -141,8 +141,6 @@ class Conversation:
     harness: HarnessInfo
     started_at: str
     prompts: list[Prompt] = field(default_factory=list)
-    # Keyword-only: v1 adapters construct Conversation positionally through
-    # `prompts`, so a new field must not take a positional slot.
     preamble: list[Response] = field(default_factory=list, kw_only=True)
     session_usage: list[SessionModelUsage] = field(default_factory=list, kw_only=True)
     workspace_path: str | None = None

@@ -346,3 +346,13 @@ def test_opencode_wal_change_paths_and_vscode_lenient_reader(tmp_path: Path, gol
         list(hl.records(live))
     out = list(hl.decode(vscode.read_lenient(live), vscode.HARNESS.decoder(live)))
     assert out and any(type(rec).__name__ == "Unknown" for _, rec, _ in out)
+
+
+def test_a_new_conversation_field_takes_no_positional_slot() -> None:
+    """Callers construct ``Conversation`` positionally through ``prompts``; a field added later is keyword-only."""
+    from harnesslog.tree import Conversation
+
+    assert [f.name for f in dataclasses.fields(Conversation) if not f.kw_only] == [
+        "external_id", "harness", "started_at", "prompts", "workspace_path", "branch", "ended_at", "attributes",
+        "superseded_external_ids", "inherited_external_ids", "lineage",
+    ]
