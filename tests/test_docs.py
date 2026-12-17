@@ -704,6 +704,28 @@ def test_the_readme_link_rules() -> None:
     ]
 
 
+def test_the_readme_link_rules_read_every_link_form() -> None:
+    """Titles and HTML attributes in either quote, unquoted attributes, http, autolinks and bare URLs."""
+    repo = "https://github.com/o/r"
+    text = "\n".join(
+        [
+            "[a](docs/a.md 'A') [b](docs/b.md (B)) <a href='docs/c.md'>c</a> <img src=docs/d.png>",
+            "[e](http://github.com/o/r/blob/main/E.md) <https://github.com/o/r/blob/main/F.md>",
+            "See https://github.com/o/r/blob/main/G.md.",
+        ]
+    )
+    relative = ": relative, so PyPI cannot follow it; use https://github.com/o/r/blob/v1.0.0/<path>"
+    assert _readme_link_problems(text, repo, "1.0.0", {"E.md", "F.md", "G.md"}) == [
+        f"docs/a.md{relative}",
+        f"docs/b.md{relative}",
+        f"docs/c.md{relative}",
+        f"docs/d.png{relative}",
+        "http://github.com/o/r/blob/main/E.md: pinned to main, not v1.0.0",
+        "https://github.com/o/r/blob/main/F.md: pinned to main, not v1.0.0",
+        "https://github.com/o/r/blob/main/G.md: pinned to main, not v1.0.0",
+    ]
+
+
 def test_readme_links_to_repository_files_pin_the_release_tag() -> None:
     """PyPI shows README.md for the installed version, so a link to another file in the repository is
     absolute and pinned to the tag v<project.version>, not a branch."""
