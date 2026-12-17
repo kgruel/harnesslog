@@ -364,7 +364,7 @@ class VSCodeDecoder:
 
     def __init__(self, bundle: Bundle):
         self._path = Path(bundle.path)
-        self._last_emissions: dict[str, dict] | None = None
+        self._last_emissions: dict[str, dict] = {}
         self._calls: set[str] = set()
         self._settled: set[str] = set()
 
@@ -399,10 +399,8 @@ class VSCodeDecoder:
         ]
 
     def _last_emission(self, call_id: str, part: dict) -> dict:
-        """The session's last emission of ``call_id``; ``part`` itself when no header has been decoded."""
-        if self._last_emissions is None:
-            return part
-        return self._last_emissions[call_id]
+        """The session's last emission of ``call_id``; ``part`` itself when the session header does not list it."""
+        return self._last_emissions.get(call_id, part)
 
     def _request(self, request: dict) -> list[Record]:
         at = epoch_ms_to_iso(request.get("timestamp"))
