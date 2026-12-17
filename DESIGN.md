@@ -70,11 +70,13 @@
   bytes or another JSON shape. The bad line or row costs itself, and the
   workspace is `None` or comes from the lines that still parse. Check for a
   missing workspace yourself if it matters.
-- **`claims` is not a classifier.** Each harness's own layout has one claimant,
-  pinned by `tests/test_claims.py`. Outside those layouts, Claude Code claims
-  every `.jsonl`, and Codex CLI claims every `.jsonl` with a `sessions` path
-  component. So `export/sessions/x.jsonl` has both as claimants. Route by the
-  root you discovered from, not by the first match in `HARNESSES`.
+- **`claims` is not a classifier.** A harness claims a path by its layout,
+  wherever the root is. Each harness's own layout has one claimant, pinned by
+  `tests/test_claims.py`. Outside those layouts, Claude Code claims every
+  `.jsonl` not in another harness's folder, and Codex CLI claims every
+  `rollout-*.jsonl` under a folder named `sessions`. So
+  `export/sessions/rollout-x.jsonl` has both as claimants. Route by the root
+  you discovered from, not by the first match in `HARNESSES`.
 - **A live stream never names its conversation.** Claude Code, Codex CLI, Pi, and
   Copilot CLI state their `Session` in `finish()`, and a `Follower` never runs
   `finish()`. Copilot's usage receipts and Claude's sub-agent sidecar and lineage
@@ -102,8 +104,9 @@
   own sources (`Harness.lines` is `False`). Their decodes are not pure functions
   of `Bundle`, and `cache_key` raises `NotCacheable` for them. Their bundles hold
   only a path, and a `Follower` cannot follow them.
-- Discovery (`discover`), path claiming (`claims`), and fact extraction
-  (`facts`) also live at the edge. `claims` may open a file.
+- Discovery (`discover`) and fact extraction (`facts`) also live at the edge.
+  So does OpenCode's `claims`, which opens a file not named `opencode.db`.
+  Every other `claims` reads only the path.
 - `discover(h)` with no roots reads each decoder module's own
   `DEFAULT_LOCATIONS`. Nothing in `src/` reads `Harness.roots` (NOW-6). Copilot
   CLI's defaults read `$COPILOT_HOME` once at import. OpenCode's read

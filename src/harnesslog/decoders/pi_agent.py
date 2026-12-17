@@ -73,21 +73,9 @@ def native(unit: dict) -> str | None:
 
 
 def can_handle(path: Path) -> bool:
-    """Return True if this harness can decode the file at ``path``."""
-    if path.suffix != ".jsonl":
-        return False
-    path_str = str(path)
-    for loc in DEFAULT_LOCATIONS:
-        loc_expanded = str(Path(loc).expanduser())
-        if loc_expanded in path_str:
-            return True
-    if ".pi" in path.parts:
-        parent_parts = path.parts
-        for i, part in enumerate(parent_parts):
-            if part == ".pi" and i + 2 < len(parent_parts):
-                if parent_parts[i + 1] == "agent" and parent_parts[i + 2] == "sessions":
-                    return True
-    return False
+    """A ``.jsonl`` file under ``.pi/agent/sessions``, wherever that folder is."""
+    parts = path.parent.parts
+    return path.suffix == ".jsonl" and any(parts[i:i + 3] == (".pi", "agent", "sessions") for i in range(len(parts)))
 
 
 class PiDecoder:

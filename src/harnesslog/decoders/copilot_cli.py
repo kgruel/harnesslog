@@ -99,17 +99,8 @@ def native(unit: dict) -> str | None:
 
 
 def can_handle(path: Path) -> bool:
-    """Return True if this harness can decode the file at ``path``."""
-    if path.name != "events.jsonl":
-        return False
-    path_str = str(path)
-    for loc in DEFAULT_LOCATIONS:
-        loc_expanded = str(Path(loc).expanduser())
-        if loc_expanded in path_str:
-            return True
-    if ".copilot" in path.parts and "session-state" in path.parts:
-        return True
-    return False
+    """A ``session-state/<id>/events.jsonl`` file, wherever ``session-state`` is."""
+    return path.name == "events.jsonl" and path.parent.parent.name == "session-state"
 
 
 class CopilotDecoder:

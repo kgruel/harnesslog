@@ -110,19 +110,8 @@ def key(path: PurePath) -> SessionKey:
 
 
 def can_handle(path: Path) -> bool:
-    """Return True if this harness can decode the file at ``path``."""
-    if path.suffix != ".jsonl":
-        return False
-    path_str = str(path)
-    if any(path.parts[i:i + 3] == (".pi", "agent", "sessions") for i in range(len(path.parts))):
-        return False
-    for loc in DEFAULT_LOCATIONS:
-        loc_expanded = str(Path(loc).expanduser())
-        if loc_expanded in path_str:
-            return True
-    if "sessions" in path.parts:
-        return True
-    return False
+    """A ``rollout-*.jsonl`` file in a ``sessions`` folder, wherever that folder is."""
+    return path.suffix == ".jsonl" and path.name.startswith("rollout-") and "sessions" in path.parent.parts
 
 
 class CodexDecoder:

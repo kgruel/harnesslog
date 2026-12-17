@@ -40,7 +40,7 @@ One log format as a value. Built-in ones are `harnesslog.decoders.<format>.HARNE
 | `decoder(bundle)` | One stateful `Decoder` per bundle |
 | `key(path)` | `SessionKey` from the path alone, or `None` |
 | `discover(roots or None)` | Candidate paths. Touches the filesystem |
-| `claims(path)` | Whether the harness would read `path`. May open the file (OpenCode opens SQLite) |
+| `claims(path)` | Whether the harness would read `path`, by its layout wherever the root is. OpenCode's opens the file (SQLite). The others read only the path |
 | `default_session(bundle)` | The `Session` used when the stream states none |
 | `side_inputs(path)` | Role to file or directory, from the path alone |
 | `facts(path, cache)` / `fact_sources(path)` | Values extracted from shared stores, and the files they come from |
@@ -481,10 +481,10 @@ Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's
 | Harness | Default roots (environment) | Unit | Session key from the path |
 |---|---|---|---|
 | `claude_code` | `~/.config/claude/projects`, `~/.claude/projects` | JSON line | `<session>`, or `<session>.<agent>` with parent `<session>` for `<session>/subagents/**/agent-<id>.jsonl` |
-| `codex_cli` | `~/.codex/sessions` | JSON line | UUID ending `rollout-<time>-<uuid>.jsonl` |
+| `codex_cli` | `~/.codex/sessions`. Reads `rollout-*.jsonl` | JSON line | UUID ending `rollout-<time>-<uuid>.jsonl` |
 | `pi_agent` | `~/.pi/agent/sessions` | JSON line | UUID after `<time>_` |
 | `antigravity_cli` | `~/.gemini/antigravity-cli`. Reads `brain/<id>/.system_generated/logs/transcript_full.jsonl` or `transcript.jsonl` | step line, in step order | `<id>` |
-| `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read once at import. Reads `<id>/events.jsonl` | JSON line | `<id>` |
+| `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read once at import. Reads `session-state/<id>/events.jsonl` in any root | JSON line | `<id>` |
 | `aider` | `~/.aider`. Reads `.aider.chat.history.md` | markdown construct, spans lines | none |
 | `opencode` | `~/.local/share/opencode` (`$XDG_DATA_HOME/opencode` prepended, `$OPENCODE_DB` overrides, read per call). Reads `opencode.db` | row | none |
 | `vscode` | `workspaceStorage` and `globalStorage` of Code, Code - Insiders, Cursor, and Windsurf on macOS, Linux, and Windows. Reads `chatSessions/*.json` and `*.jsonl` | session header, then one request | file stem |

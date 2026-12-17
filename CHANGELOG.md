@@ -71,6 +71,13 @@
   after `lineage`, so `dataclasses.fields`, `astuple`, `asdict` and `repr`
   follow the constructor's order. Migration: code that reads `Conversation`
   fields by position finds the two keyword-only fields at the end.
+- **Breaking:** Codex CLI, Copilot CLI and Pi claim a path by its layout
+  alone, wherever the root is, and no longer read the home directory to
+  decide. Codex CLI claims only `rollout-*.jsonl` under a `sessions` folder,
+  not every `.jsonl` there. Copilot CLI claims any
+  `session-state/<id>/events.jsonl`, with or without `.copilot` in the path.
+  Migration: open a Codex log with another name through `open_file`, which
+  does not check claims.
 
 ### Added
 
