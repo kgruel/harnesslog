@@ -5,7 +5,7 @@ Ported from siftd ``tests/architecture/test_tool_aliases.py`` (siftd commit
 properties hold here, over the library's harnesses and the goldens it carries:
 
 2. Every raw tool name a harness's golden fixtures produce is aliased, or listed
-   in RAW_BY_DECISION with why. The list is shrink-only.
+   in RAW_BY_DECISION with why.
 3. Aliases are keyed by the raw name exactly as the decoder writes it (the
    first test below matches raw names exactly, as siftd's does).
 
@@ -22,7 +22,7 @@ import json
 import pytest
 from conftest import BY_NAME, GOLDEN_ROOT
 
-# harness -> {raw tool name: why it stays raw}. Shrink-only.
+# harness -> {raw tool name: why it stays raw}.
 RAW_BY_DECISION: dict[str, dict[str, str]] = {
     "antigravity_cli": {
         "schedule": "no canonical scheduling tool yet",
@@ -86,6 +86,7 @@ def test_raw_by_decision_is_shrink_only():
             elif raw not in seen.get(harness, set()):
                 stale.append(f"{harness}: {raw!r} isn't in any fixture; remove it from RAW_BY_DECISION")
     assert not stale, "\n".join(stale)
+    assert sum(map(len, RAW_BY_DECISION.values())) <= 6
 
 
 @pytest.mark.parametrize("name", sorted(BY_NAME))

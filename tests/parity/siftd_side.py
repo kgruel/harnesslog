@@ -19,8 +19,8 @@ so both sides see the same inputs:
   is read from the same place under ``task_log_remap[1]`` (the frozen copy); a
   log named anywhere else is not read at all (counted as ``outside``).
 
-Aider's superseded ids (the ids a file had under spellings siftd's database
-recorded) stay in siftd: they are cleared here, and counted.
+Each field in ``APPROVED_DIVERGENCES`` stays in siftd: it is cleared here, and
+what was cleared is counted.
 
 A source with ``"truncate": n`` is read as its first ``n`` bytes: the library
 holds an unterminated final line, and this states siftd's decode of the same
@@ -49,6 +49,12 @@ from siftd.domain.source import Source  # noqa: E402
 GIT_CALLS = {"n": 0}
 TASK_LOGS = {"named": 0, "read": 0, "outside": 0}
 TRUNCATE: dict[str, int | None] = {"n": None}
+
+#: Fields siftd's records and conversations carry that the library leaves to siftd, with why.
+#: test_parity fails when the run clears none of a field, so a stale entry is removed.
+APPROVED_DIVERGENCES: dict[str, str] = {
+    "superseded_external_ids": "Aider's superseded ids: the spellings siftd's database recorded",
+}
 
 
 def _no_git(cwd):
@@ -109,17 +115,17 @@ def _decode(module, spec: dict) -> dict:
         return {"error": f"{type(e).__name__}: {e}"}
     finally:
         TRUNCATE["n"] = None
-    # Approved: Aider's superseded ids (spellings siftd's database recorded) stay in siftd.
-    superseded = 0
+    cleared = dict.fromkeys(APPROVED_DIVERGENCES, 0)
     for value in [rec for _origin, rec in records if rec["type"] == "Session"] + conversations:
-        superseded += len(value.get("superseded_external_ids") or ())
-        if "superseded_external_ids" in value:
-            value["superseded_external_ids"] = []
+        for name in APPROVED_DIVERGENCES:
+            cleared[name] += len(value.get(name) or ())
+            if name in value:
+                value[name] = []
     return {
         "records": records,
         "conversations": conversations,
         "ledger": ledger,
-        "superseded_ids": superseded,
+        "approved_divergences": cleared,
         "git_calls": GIT_CALLS["n"] - git_before,
         "task_logs_named": TASK_LOGS["named"] - logs_before["named"],
         "task_logs_read": TASK_LOGS["read"] - logs_before["read"],
@@ -161,8 +167,8 @@ def main(job_path: str, out_path: str) -> int:
                     "conversations": canon.digest(result["conversations"]),
                     "n_conversations": len(result["conversations"]),
                     "ledger": canon.digest(result["ledger"]),
-                    **{k: result[k] for k in ("superseded_ids", "git_calls", "task_logs_named", "task_logs_read",
-                                              "task_logs_outside")},
+                    **{k: result[k] for k in ("approved_divergences", "git_calls", "task_logs_named",
+                                              "task_logs_read", "task_logs_outside")},
                 }
             out.write(json.dumps({"id": spec["id"], **result}, ensure_ascii=False) + "\n")
     return 0

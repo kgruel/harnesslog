@@ -21,8 +21,9 @@ Approved differences, each stated and counted in the report:
 - A background-task log named under the live Antigravity root is read from the
   frozen copy on the siftd side; the library reads the conversation's captured
   ``tasks/`` directory.
-- Aider's superseded ids (spellings siftd's database recorded) stay in siftd;
-  the siftd side clears and counts them.
+- Each field in ``siftd_side.APPROVED_DIVERGENCES`` (Aider's superseded ids)
+  stays in siftd; the siftd side clears and counts it. A field the run never
+  clears fails.
 
 The report (counts of sources, records, conversations and events, each
 differing source with its first difference, and the snapshot's symlinks to
@@ -277,6 +278,7 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
     decoded = {spec["path"] for spec in sources}
     assert not decoded & {p for paths in links.values() for p in paths}, "a link out of the snapshot was decoded"
     counts: Counter = Counter()
+    cleared: Counter = Counter()
     differing = []
     for spec in sources:
         mine, siftd = _library(spec), theirs[spec["id"]]
@@ -287,7 +289,9 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
         for kind, n in mine.get("n_events", {}).items():
             counts[(group, kind)] += n
         counts[(group, "git_calls")] += siftd.get("git_calls", 0)
-        counts[(group, "superseded_ids")] += siftd.get("superseded_ids", 0)
+        for name, n in siftd.get("approved_divergences", {}).items():
+            counts[(group, name)] += n
+            cleared[name] += n
         for k in ("task_logs_named", "task_logs_read", "task_logs_outside"):
             counts[(group, k)] += siftd.get(k, 0)
         if spec.get("truncate") is not None:
@@ -323,6 +327,7 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
                      next((f"{p}{d}" for p in PARTS if (d := canon.first_difference(mine[p], siftd[p]))), None))
             report["differences"].append({"harness": spec["harness"], "path": spec["path"], "first": where})
 
+    report["approved"]["divergences"] = dict(cleared)
     for (group, what), n in sorted(counts.items()):
         report["by_harness"].setdefault(group, {})[what] = n
     report["totals"] = {
@@ -340,3 +345,6 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
     for diff in report["differences"][:20]:
         print(f"  DIFF {diff['harness']} {diff['path']}\n       {diff['first']}")
     assert not report["differences"], f"{len(report['differences'])} sources decode differently; see {out}"
+    never = sorted(name for name, n in cleared.items() if n == 0)
+    assert never == [], f"no source needed these; remove them from siftd_side.APPROVED_DIVERGENCES: {never}"
+    assert len(cleared) <= 1

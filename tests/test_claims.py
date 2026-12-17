@@ -3,9 +3,8 @@
 A consumer that routes a bare path to the first claimant in ``HARNESSES``
 decodes it with whichever harness comes first, so two claimants of one
 harness's layout is a misroute. The population is enumerable: every default
-root of every decoder module, times the layouts its ``discover`` globs. An
-overlap kept on purpose goes in ``OVERLAPS`` with its reason; the list only
-shrinks.
+root of every decoder module, times the layouts its ``discover`` globs. No
+overlap is kept: a second claimant of any layout fails.
 """
 
 from __future__ import annotations
@@ -42,10 +41,6 @@ LAYOUTS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-#: (owner, other claimant) -> why both claim the owner's layout. Shrink-only; none is kept today.
-OVERLAPS: dict[tuple[str, str], str] = {}
-
-
 #: Copilot CLI's roots move to ``$COPILOT_HOME/session-state`` when it is set; each state is checked.
 COPILOT_HOMES = (None, "/srv/copilot-home")
 
@@ -78,8 +73,7 @@ def _misclaimed(name: str, root: Path) -> dict[str, list[str]]:
     for layout in LAYOUTS[name]:
         path = root / layout
         others = [h.name for h in HARNESSES if h.claims(path) and h.name != name]
-        unexplained = [other for other in others if (name, other) not in OVERLAPS]
-        if unexplained or not BY_NAME[name].claims(path):
+        if others or not BY_NAME[name].claims(path):
             found[str(path)] = [h.name for h in HARNESSES if h.claims(path)]
     return found
 
@@ -116,12 +110,3 @@ def test_the_host_copilot_home_is_restored():
         pass
     assert (os.environ.get("COPILOT_HOME"), copilot_cli.DEFAULT_LOCATIONS) == before
 
-
-def test_every_kept_overlap_still_occurs():
-    for owner, other in OVERLAPS:
-        claimed = {
-            other in [h.name for h in HARNESSES if h.claims(Path(root).expanduser() / layout)]
-            for root in _roots(owner)
-            for layout in LAYOUTS[owner]
-        }
-        assert True in claimed, f"{other} no longer claims {owner}'s layout; remove it from OVERLAPS"

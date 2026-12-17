@@ -3,8 +3,8 @@
 An AST walk over every module of the library finds each function that makes
 a call which reads the filesystem, the environment, the clock or the host's
 timezone, or runs a process. Those functions are the edge, and they are listed
-here by name. The list only shrinks: a new function that does I/O fails, and a
-listed function that no longer does I/O fails until it is removed from the list.
+here by name. A new function that does I/O fails, and a listed function that
+no longer does I/O fails until it is removed from the list.
 
 The banned calls extend the design's list with what the review found it missed:
 ``Path.resolve``, ``exists``, ``stat`` and friends, ``date.today``, and
@@ -39,7 +39,7 @@ _PROCESS_CACHES = frozenset({"cache", "lru_cache"})
 _IO_FUNCTIONS = frozenset({"open"})
 
 #: The edge: every function allowed to read outside its arguments, directly or
-#: through another library function, with the reason. Shrink-only.
+#: through another library function, with the reason.
 EDGE: dict[str, str] = {
     **dict.fromkeys([
         "edge._signature",
@@ -245,6 +245,7 @@ def test_the_edge_list_only_shrinks():
     impure = _scan()
     stale = sorted(name for name in EDGE if name not in impure)
     assert not stale, f"listed in EDGE but no longer does I/O; remove: {stale}"
+    assert len(EDGE) <= 41
 
 
 def test_imports_are_stdlib_and_the_library_itself():

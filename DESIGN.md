@@ -93,9 +93,9 @@
 
 - Calls that touch the filesystem, environment, clock, host timezone (including
   `astimezone()` and `fromtimestamp()` without a zone), subprocesses, or
-  process-lifetime caches are forbidden outside the shrink-only allowlist `EDGE`.
-  New I/O outside `EDGE` fails, and so does an `EDGE` function that no longer
-  performs I/O.
+  process-lifetime caches are forbidden outside the allowlist `EDGE`. New I/O
+  outside `EDGE` fails, so does an `EDGE` function that no longer performs I/O,
+  and so does an `EDGE` longer than its ceiling.
 - Imports are pinned to the standard library and `harnesslog`.
 - OpenCode (`opencode.db`) and VS Code (`chatSessions/*.json`, `*.jsonl`, and the
   workspace's `workspace.json`) stay in `EDGE` because their readers open their
