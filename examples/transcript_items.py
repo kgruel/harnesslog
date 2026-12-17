@@ -1,24 +1,22 @@
-"""A consumer that is not siftd: rex-desk's Claude Code transcript, over harnesslog.
+"""A Claude Code transcript as display items, over harnesslog.
 
-rex-desk tails each Claude Code log and builds display items: what the person
-typed, what the assistant said, and each tool call with its result. It names
-every item ``ev:<agent>/<sid>/<offset>.<i>``, the i-th event read from the
-source line at byte ``offset``, and redacts credentials from what it shows.
-Today it reads and classifies the JSONL itself (``rexdesk/adapters/claude.py``).
-This example does the same job with the library doing the reading:
+A transcript viewer tails each Claude Code log and builds display items: what
+the person typed, what the assistant said, and each tool call with its result.
+It names every item ``ev:<agent>/<sid>/<offset>.<i>``, the i-th event read from
+the source line at byte ``offset``, and redacts credentials from what it shows.
+This example does that job with the library doing the reading:
 
 - :class:`~harnesslog.Follower` tails the log and hands over ``(At, Record, Line)``;
 - the session key (``sid``, and ``parent`` for a sub-agent) comes from the path;
 - the sub-agent's ``meta.json`` is a side input the follower reads and watches;
 - what the decoder does not keep is read from the raw line: a ``custom-title``,
-  and the ``isSidechain`` and ``isCompactSummary`` flags rex-desk filters on;
-- tool names stay the log's own, as rex-desk shows them; text goes through ``CREDENTIAL``.
+  and the ``isSidechain`` and ``isCompactSummary`` flags the items filter on;
+- tool names stay the log's own; text goes through ``CREDENTIAL``.
 
-It is the design's sketch (lib-harness section 7) made runnable, not a port of
-rex-desk's adapter, and it does not change rex-desk. What the port would still
-carry, because the library leaves it to the consumer:
+It is a sketch, not a finished viewer. What a viewer would still carry, because
+the library leaves it to the consumer:
 
-- rex-desk's display folds: ``clean_user_text``, the "Context compacted" note,
+- display folds: cleaning user text, the "Context compacted" note,
   interrupted-request notes, AskUserQuestion answers, the ExitPlanMode label,
   consecutive tool grouping, tool-result events, and the session's cwd, model
   (without ``<synthetic>``) and start;
@@ -26,10 +24,10 @@ carry, because the library leaves it to the consumer:
   the decoder's records do not carry;
 - the sub-agent's ``meta.json`` read from ``follower.bundle``: a follower runs no
   ``finish()``, so the decoder's sidecar records never arrive;
-- every line parsed: rex-desk skips ``api-request``, ``data-flow`` and
+- every line parsed: a viewer may skip ``api-request``, ``data-flow`` and
   ``file-history`` lines by byte prefix, and the library has no such rule.
 
-Run it on a log: ``python examples/rexdesk_claude_transcript.py <path-to-session.jsonl>``.
+Run it on a log: ``python examples/transcript_items.py <path-to-session.jsonl>``.
 """
 
 from __future__ import annotations
@@ -147,7 +145,7 @@ class Transcript:
         elif isinstance(rec, Meta) and rec.attributes.get("title"):
             self.title = rec.attributes["title"]  # ai-title, which the decoder decodes
         elif line is not None:
-            # A unit the decoder does not decode is still here, raw: rex-desk reads custom titles from it.
+            # A unit the decoder does not decode is still here, raw: a custom title is read from it.
             try:
                 raw = json.loads(line.data)
             except ValueError:
@@ -159,7 +157,7 @@ class Transcript:
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
-        print("usage: rexdesk_claude_transcript.py <session.jsonl>", file=sys.stderr)
+        print("usage: transcript_items.py <session.jsonl>", file=sys.stderr)
         return 2
     transcript = Transcript(Path(argv[1]))
     transcript.refresh()

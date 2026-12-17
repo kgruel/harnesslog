@@ -9,9 +9,6 @@ The sub-agent sidecar ``agent-<id>.meta.json`` is a declared side input (role
 so there is no live-git branch fallback. The session key comes from the path
 (:func:`key`).
 """
-# Lifted from siftd adapters/claude_code.py (siftd commit 692be278). Changed: the sub-agent
-# sidecar is a declared side input; the live-git branch fallback is gone (siftd applies it
-# after assembly); peek enrichment and tool hints, which are display, stay in siftd.
 
 import json
 import re

@@ -7,15 +7,17 @@ reason, and the list only shrinks. docs/api.md has one heading per name in
 ``harnesslog.__all__``, and every module entry it lists resolves. Every ROADMAP
 id the docs and the unreleased CHANGELOG cite (``NOW-3``) is a heading or table
 row of ROADMAP.md. No tracked or new Markdown file names an absolute
-home-directory or scratchpad path. No Markdown file or ``src/`` docstring names
+home-directory or scratchpad path. No file name, Markdown file, ``src/`` or ``examples/`` docstring or ``#`` comment names
 another project or a sibling library.
 """
 
 import ast
 import importlib
+import io
 import re
 import subprocess
 import sys
+import tokenize
 
 import pytest
 from conftest import ROOT
@@ -120,45 +122,68 @@ def test_the_local_path_check_skips_outside_a_git_checkout(tmp_path, monkeypatch
 
 
 OTHER_PROJECT = re.compile(
-    r"siftd|stream[-_ ]?archiver|strange[-_ ]?loops|archpin|faceplate|ftsvec|platmap|rawcask|derived[-_ ]?cache|jarlift|rex[-_ ]?desk",
+    r"siftd|stream[-_ ]?archiver|strange[-_ ]?loops|\bloops\b|\bpainted\b|rex[-_ ]?desk|millwork|\batlas\b"
+    r"|archpin|faceplate|ftsvec|platmap|rawcask|derived[-_ ]?cache|jarlift",
     re.I,
 )
-STANDALONE_EXEMPT = ("tests/", "scripts/", "examples/")
+STANDALONE_EXEMPT = ("tests/", "scripts/")
 
-#: ``path: reason`` of a doc or docstring that must name another project. Shrink-only: an entry
-#: whose file no longer names one fails the test.
+#: ``path: reason`` of a file whose name or text must name another project. Shrink-only: an entry
+#: that no longer names one fails the test.
 NAMES_A_PROJECT: dict[str, str] = {}
 
 
-def _doc_texts() -> dict[str, str]:
-    """Text to check, by label: each Markdown file outside the exempt folders, each ``src/`` docstring and ``#:`` comment."""
-    git = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"]
+def _tracked(*patterns: str) -> list[str]:
+    git = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", *patterns]
     out = subprocess.run(git, cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    listed = [p for p in out.split("\0") if p and not p.startswith(STANDALONE_EXEMPT)]
-    assert "README.md" in listed
-    texts = {p: (ROOT / p).read_text(encoding="utf-8") for p in listed if (ROOT / p).is_file()}
-    for path in sorted((ROOT / "src").rglob("*.py")):
-        source = path.read_text(encoding="utf-8")
-        label = path.relative_to(ROOT).as_posix()
-        docs = [
-            doc
-            for node in ast.walk(ast.parse(source))
-            if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
-            and (doc := ast.get_docstring(node, clean=False))
-        ]
-        docs += [line.strip() for line in source.splitlines() if line.strip().startswith("#:")]
-        texts[label] = "\n".join(docs)
+    return [p for p in out.split("\0") if p and not p.startswith(STANDALONE_EXEMPT) and (ROOT / p).is_file()]
+
+
+def _python_prose(source: str) -> str:
+    """Every docstring and every ``#`` comment of a Python source."""
+    docs = [
+        doc
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+        and (doc := ast.get_docstring(node, clean=False))
+    ]
+    tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+    return "\n".join(docs + [t.string for t in tokens if t.type == tokenize.COMMENT])
+
+
+def _doc_texts() -> dict[str, str]:
+    """Text to check, by label: each file name outside the exempt folders, each Markdown file, and the docstrings and comments of each ``src/`` and ``examples/`` module."""
+    paths = _tracked()
+    assert "README.md" in paths
+    texts = {f"{p} (file name)": p for p in paths}
+    for p in paths:
+        if p.endswith(".md"):
+            texts[p] = (ROOT / p).read_text(encoding="utf-8")
+        elif p.endswith(".py") and p.startswith(("src/", "examples/")):
+            texts[p] = _python_prose((ROOT / p).read_text(encoding="utf-8"))
     return texts
+
+
+def _names(texts: dict[str, str]) -> dict[str, list[str]]:
+    return {
+        label: sorted({m.group().lower() for m in OTHER_PROJECT.finditer(text)})
+        for label, text in texts.items()
+        if OTHER_PROJECT.search(text)
+    }
 
 
 def test_no_doc_names_another_project():
     if subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT, capture_output=True).returncode != 0:
         pytest.skip("not a git checkout (an sdist): no tracked files to enumerate")
-    found = {
-        label: sorted({m.group().lower() for m in OTHER_PROJECT.finditer(text)})
-        for label, text in _doc_texts().items()
-        if label not in NAMES_A_PROJECT and OTHER_PROJECT.search(text)
-    }
-    assert not found, f"a doc or docstring names another project; a library's docs stand alone: {found}"
-    stale = [label for label in NAMES_A_PROJECT if not OTHER_PROJECT.search(_doc_texts().get(label, ""))]
+    found = _names(_doc_texts())
+    unlisted = {label: names for label, names in found.items() if label not in NAMES_A_PROJECT}
+    assert not unlisted, f"a file name, doc, docstring or comment names another project; a library stands alone: {unlisted}"
+    stale = [label for label in NAMES_A_PROJECT if label not in found]
     assert not stale, f"stale NAMES_A_PROJECT entries, remove them: {stale}"
+
+
+def test_the_project_name_check_sees_comments_and_file_names():
+    assert "siftd" in _names({"x": _python_prose("x = 1  # from siftd\n")})["x"]
+    assert "stream_archiver" in _names({"examples/stream_archiver/a.py (file name)": "examples/stream_archiver/a.py"})[
+        "examples/stream_archiver/a.py (file name)"
+    ]

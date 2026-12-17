@@ -33,7 +33,6 @@ reads and writes, reasoning tokens). They are stored as response attributes,
 which is where the rollups read them, and follow the same snapshot/increment
 rule as the usage they travel with.
 """
-# Lifted verbatim from siftd adapters/records.py (siftd commit 692be278); only imports changed.
 
 from __future__ import annotations
 

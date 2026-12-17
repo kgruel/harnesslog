@@ -83,8 +83,6 @@ Placement rules, which are the decisions the adapters each used to make alone:
   which events belong together, never the order between them: interleaved
   responses keep the order their calls were made in.
 """
-# Lifted from siftd adapters/assembly.py (siftd commit 692be278). The assembler and
-# the placement rules are unchanged. The driving section at the end is new.
 
 from __future__ import annotations
 

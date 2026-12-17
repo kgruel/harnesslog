@@ -3,8 +3,6 @@
 :class:`CopilotDecoder` turns each event line into canonical records, and the
 shared assembler (:mod:`harnesslog.assembly`) decides where they attach.
 """
-# Lifted from siftd adapters/copilot_cli.py (siftd commit 692be278); only imports, the source
-# type and the harness declaration changed.
 
 import json
 import os

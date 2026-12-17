@@ -1,4 +1,4 @@
-"""The non-siftd consumer example runs, and does rex-desk's job with the library reading."""
+"""The transcript-items example runs, with the library doing the reading."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from conftest import ROOT
 
 sys.path.insert(0, str(ROOT / "examples"))
 
-from rexdesk_claude_transcript import Transcript  # noqa: E402
+from transcript_items import Transcript  # noqa: E402
 
 SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0"
 
@@ -37,7 +37,7 @@ def _log(tmp_path):
     return path, data
 
 
-def test_the_example_builds_rexdesk_items_named_by_byte_offset(tmp_path):
+def test_the_example_builds_items_named_by_byte_offset(tmp_path):
     path, data = _log(tmp_path)
     t = Transcript(path)
     assert t.refresh()
@@ -48,7 +48,7 @@ def test_the_example_builds_rexdesk_items_named_by_byte_offset(tmp_path):
         offset = int(item["name"].rsplit("/", 1)[1].split(".")[0])
         assert offset == 0 or data[offset - 1 : offset] == b"\n"
     assert SECRET not in json.dumps(t.items) and "[redacted]" in t.items[0]["text"]
-    assert t.items[2]["tool"] == "Bash" and t.items[2]["status"] == "success"  # the log's own name, as rex-desk shows
+    assert t.items[2]["tool"] == "Bash" and t.items[2]["status"] == "success"  # the log's own name
     assert t.title == "Push the branch"
 
 
@@ -84,7 +84,7 @@ def test_the_example_rereads_when_the_subagent_meta_arrives(tmp_path):
 def test_the_example_runs_as_a_script(tmp_path):
     path, _data = _log(tmp_path)
     out = subprocess.run(
-        [sys.executable, str(ROOT / "examples" / "rexdesk_claude_transcript.py"), str(path)],
+        [sys.executable, str(ROOT / "examples" / "transcript_items.py"), str(path)],
         capture_output=True, text=True, check=True,
     )
     shown = json.loads(out.stdout)

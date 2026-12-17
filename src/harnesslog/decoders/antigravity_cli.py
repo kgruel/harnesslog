@@ -60,10 +60,6 @@ Known gaps, each named where it is decided:
       including cancellation notices: a canceled background call keeps its
       interim output and stays pending.
 """
-# Lifted from siftd adapters/antigravity_cli.py (siftd commit 692be278). Changed: the decoder
-# opens nothing; model and workspace are facts the edge extracts, with a caller-owned cache
-# in place of siftd's process-wide functools.cache; _task_log looks the log up among the
-# captured tasks/ files where siftd opens the named path.
 
 import json
 import re

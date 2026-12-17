@@ -23,10 +23,6 @@ Aider is the one supported log format that timestamps in local wall time
 with no offset, so this is the one adapter that has to resolve a zone
 rather than pass a timestamp through.
 """
-# Lifted from siftd adapters/aider.py (siftd commit 692be278). Changed: the timezone and
-# identity path come from the bundle; the superseded ids siftd derives from the spellings
-# its database recorded stay in siftd; read_aider keeps each header's match instead of
-# matching twice (a typing change: siftd's second match could not fail).
 
 import hashlib
 import re

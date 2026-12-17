@@ -14,8 +14,6 @@ facts are read from, and OpenCode extracts none.
 One database holds many sessions, so this is a container source: each session
 row is one conversation.
 """
-# Lifted verbatim from siftd adapters/opencode.py (siftd commit 692be278); imports, the source
-# type and the harness declaration changed, nothing else.
 
 import hashlib
 import json

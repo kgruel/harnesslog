@@ -1,12 +1,4 @@
 """Small helpers the decoders call."""
-# Lifted from siftd (commit 692be278). Each function keeps its siftd body; the
-# comment above it names its siftd module. Only what the decoders call is here:
-# siftd's modules hold much more (storage helpers, display helpers).
-# Docstring provenance moved here: siftd's adapters yield a Source where
-# find_files yields a Path; local_to_utc's tz defaulted to the host zone in siftd;
-# load_jsonl_text is siftd _jsonl.load_jsonl over text already read;
-# cache_inclusive_input_tokens uses siftd's true_input_sql convention;
-# decode_text reproduces the text siftd's Path.read_text gave its decoders.
 
 from __future__ import annotations
 
@@ -29,7 +21,6 @@ class DecodeError(Exception):
     """Base of the errors harnesslog raises."""
 
 
-# --- siftd adapters/sdk.py ------------------------------------------------------
 
 
 class AdapterParseError(DecodeError):
@@ -87,7 +78,6 @@ def open_external_db(path: Path) -> sqlite3.Connection:
     return conn
 
 
-# --- siftd safecall.py ----------------------------------------------------------
 
 _JSON_ERRORS = (json.JSONDecodeError, TypeError, ValueError)
 
@@ -124,7 +114,6 @@ def epoch_ms_to_iso(ms: int | float | None, *, context: str = "") -> str | None:
         return None
 
 
-# --- siftd dateparse.py ---------------------------------------------------------
 
 
 def to_utc(value: str) -> datetime:
@@ -161,7 +150,6 @@ def _resolve(value: str, *, naive_tz: tzinfo) -> datetime:
     return parsed.astimezone(UTC)
 
 
-# --- siftd content/filters.py (the part the decoders call) ----------------------
 
 # A base64 data URI: the media type, then the payload after the comma
 _DATA_URI = re.compile(r"^data:([^;,]+);base64,")
@@ -235,7 +223,6 @@ def filter_binary_block(block: dict) -> dict:
     return result
 
 
-# --- siftd adapters/_jsonl.py ---------------------------------------------------
 
 
 def parse_block(block, *, filter_binary: bool = True) -> ContentBlock:
@@ -275,7 +262,6 @@ def load_jsonl_text(text: str) -> list[dict]:
     return records
 
 
-# --- siftd domain/peek.py (the one non-display helper a decoder calls) ----------
 
 
 def cache_inclusive_input_tokens(
@@ -303,7 +289,6 @@ def cache_inclusive_input_tokens(
     return inputs + writes
 
 
-# --- new: bytes in, the text siftd's Path.read_text would have given ------------
 
 
 def decode_text(data: bytes, *, errors: str = "strict") -> str:

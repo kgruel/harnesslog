@@ -3,9 +3,6 @@
 Pure data objects, decoupled from any storage. The harness metadata record is
 ``HarnessInfo``, because ``harnesslog.Harness`` names the decoder descriptor.
 """
-# Lifted from siftd domain/models.py (siftd commit 692be278). One rename: siftd's
-# Harness metadata record is HarnessInfo here. Its fields are unchanged, so a
-# serialized tree is too. siftd's continued_link (a display helper) stays in siftd.
 
 from dataclasses import dataclass, field
 

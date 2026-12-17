@@ -18,8 +18,6 @@ session header, then one unit per request); :class:`VSCodeDecoder` turns each
 unit into canonical records; the shared assembler
 (:mod:`harnesslog.assembly`) decides where they attach.
 """
-# Lifted verbatim from siftd adapters/vscode.py (siftd commit 692be278); imports, the source
-# type and the harness declaration changed, and read_lenient yields (None, unit) pairs as read does.
 
 import json
 from collections.abc import Iterator
@@ -673,7 +671,7 @@ def _request_usage(request: dict) -> tuple[set[str], Usage | None, dict[str, int
         if model is None or native is None or read is None or output is None:
             continue
         models.add(model)
-        # VS Code preserves the host's input convention. Apply siftd's multi-provider
+        # VS Code preserves the host's input convention. Apply the multi-provider
         # rule per model before combining rows from potentially different hosts.
         inputs += cache_inclusive_input_tokens(HARNESS_SOURCE, native, {"cache_read_input_tokens": read}) or 0
         cached += read
@@ -712,7 +710,7 @@ def _resolve_workspace(session_path: Path) -> str | None:
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None
 
-    # Valid JSON of another shape names no workspace (NOW-3), as siftd's own reader has it.
+    # Valid JSON of another shape names no workspace (NOW-3).
     folder = data.get("folder") if isinstance(data, dict) else None
     if not isinstance(folder, str):
         return None

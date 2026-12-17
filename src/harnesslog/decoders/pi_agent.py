@@ -4,8 +4,6 @@
 line into canonical records, and the shared assembler
 (:mod:`harnesslog.assembly`) decides where they attach.
 """
-# Lifted from siftd adapters/pi_agent.py (siftd commit 692be278); imports, the source type and
-# the harness declaration changed, and siftd's identity-preflight helper _parse_records stays in siftd.
 
 import re
 from collections.abc import Iterator
@@ -48,12 +46,9 @@ TOOL_ALIASES: dict[str, str] = {
     "ls": "file.glob",
 }
 
-# pi's provider names, spelled as siftd's pricing and harness sources spell
-# them: the codex route serves OpenAI's models and the gemini CLI route serves
-# Google's, as codex_cli and antigravity_cli store them. Any other provider
-# (github-copilot, ollama, omlx) keeps its own name, under which no price is
-# filed; its responses are priced at the model maker's rate when the model has
-# one (storage.sql_helpers.price_provider_id_sql) and stay unpriced otherwise.
+# The codex route serves OpenAI's models and the gemini CLI route serves Google's, so they
+# take the provider names the codex_cli and antigravity_cli decoders store. Any other provider
+# (github-copilot, ollama, omlx) keeps its own name.
 _PROVIDERS = {"openai-codex": "openai", "google-gemini-cli": "google"}
 
 # Record types with no conversation content, skipped by name. The decoder's
