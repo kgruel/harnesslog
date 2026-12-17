@@ -56,6 +56,15 @@ class TestClaudeCodeAdapter:
         assert claude_code.can_handle(Source(kind="file", location=FIXTURES_DIR / "claude_code_minimal.jsonl"))
         assert not claude_code.can_handle(Source(kind="file", location=FIXTURES_DIR / "gemini_cli_minimal.json"))
 
+    @pytest.mark.parametrize(("path", "claimed"), [
+        ("/srv/sessions/claude/projects/p/abc.jsonl", True),
+        ("/x/session-state/abc/events.jsonl", False),
+        ("/u/.gemini/antigravity/brain/c/.system_generated/other.jsonl", False),
+        ("/u/.copilot/session-state/s/notes.jsonl", False),
+    ])
+    def test_can_handle_steps_aside_only_for_other_harnesses_folders(self, path, claimed):
+        assert claude_code.can_handle(Source(kind="file", location=Path(path))) is claimed
+
     def test_parse_full(self):
         conv = list(adapt(claude_code).parse(Source(kind="file", location=FIXTURES_DIR / "claude_code_minimal.jsonl")))[0]
         assert conv.external_id == "claude_code::test-session-1" and conv.workspace_path == "/test/workspace"
