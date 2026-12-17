@@ -588,7 +588,13 @@ def _path_suffixes(names: list[str]) -> set[str]:
 
 
 def _line_citations(text: str, files: set[str]) -> list[str]:
-    return [m.group() for m in _LINE_CITE.finditer(text) if m.group(1) is None or m.group(1) in files]
+    """Each line citation in ``text`` of a file in ``files``. A leading ``./`` or ``../`` is not part of
+    the path matched against ``files``."""
+    return [
+        m.group()
+        for m in _LINE_CITE.finditer(text)
+        if m.group(1) is None or re.sub(r"^(?:\.\.?/)+", "", m.group(1)) in files
+    ]
 
 
 def test_the_line_citation_pattern() -> None:
