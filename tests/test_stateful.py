@@ -76,7 +76,7 @@ def _split_segments(stream: list[R.Record]) -> list[list[R.Record]]:
 def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counter) -> tuple[int, int]:
     """Independent invariant oracle for one conversation segment."""
     has_build = any(not isinstance(r, (R.Ignored, R.Unknown)) for r in seg)
-    sid = started = ended = ws = br = ctx_m = None
+    sid = started = ended = ws = br = ctx_m = ctx_p = None
     infer_end: bool | None = None
     sup: list[str] = []
     inh_ids: list[str] = []
@@ -87,6 +87,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
     merged_ids: dict[int, list[str]] = {}
     owner_ext: dict[int, str | None] = {}
     r_model: dict[int, tuple[str | None, bool]] = {}
+    r_provider: dict[int, tuple[str | None, bool]] = {}
     r_attrs: dict[int, dict[str, str]] = {}
     resp_slots: list[tuple[int, str | None]] = []
     r_since_p, latest = False, None
@@ -120,12 +121,14 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
             r_attrs.setdefault(slot, {}).update(r.attributes)
         mark(r, D.PATCH)
 
-    def open_resp(at: str | None, key: str | None, ext: str | None, model: str | None, attrs: dict[str, str]) -> int:
+    def open_resp(at: str | None, key: str | None, ext: str | None, model: str | None, provider: str | None,
+                  attrs: dict[str, str]) -> int:
         nonlocal latest, r_since_p
         slot = len(resp_slots)
         resp_slots.append((p_count, key))
         owner_ext[slot], r_attrs[slot] = ext, dict(attrs)
         r_model[slot] = (model or ctx_m, model is None and ctx_m is not None)
+        r_provider[slot] = (provider or ctx_p, provider is None and ctx_p is not None)
         timeline.append(("R", slot, at))
         latest, r_since_p = slot, True
         pending = wait_any[:]
@@ -158,6 +161,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 timeline.append((None, None, rec.at))
             ws, br = ws or rec.workspace_path, br or rec.branch
             ctx_m = rec.model if rec.model is not None else ctx_m
+            ctx_p = rec.provider if rec.provider is not None else ctx_p
             mark(rec, D.META)
         elif isinstance(rec, R.SessionUsageRec):
             s_usage = list(rec.totals)
@@ -185,6 +189,9 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 cur_m, was_inh = r_model[slot]
                 if rec.model is not None and (cur_m is None or was_inh):
                     r_model[slot] = (rec.model, False)
+                cur_p, was_inh = r_provider[slot]
+                if rec.provider is not None and (cur_p is None or was_inh):
+                    r_provider[slot] = (rec.provider, False)
                 r_attrs[slot].update(rec.attributes)
                 if rec.usage is not None or rec.usage_details:
                     p = u_parts.setdefault(snap_slot[key], _UsageParts())
@@ -194,7 +201,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 mark(rec, D.MERGE)
             else:
                 mark(rec, D.EVENT)
-                slot = open_resp(rec.at, key, rec.external_id, rec.model, rec.attributes)
+                slot = open_resp(rec.at, key, rec.external_id, rec.model, rec.provider, rec.attributes)
                 if rec.usage is not None or rec.usage_details:
                     p = u_parts.setdefault(snap_slot[key] if key else slot, _UsageParts())
                     p.snapshot, p.snapshot_details = rec.usage, dict(rec.usage_details)
@@ -227,7 +234,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 pslot = latest
             else:
                 synth += 1
-                pslot = open_resp(rec.at, None, None, None, {})
+                pslot = open_resp(rec.at, None, None, None, None, {})
             placed.add(cidx)
             call_slot[cidx] = pslot
             mark(rec, D.EVENT)
@@ -310,7 +317,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
     for cidx in sorted(placed):
         by_slot.setdefault(call_slot[cidx], []).append(cidx)
     for slot, r in enumerate(resps):
-        assert r.model == r_model[slot][0] and all(r.attributes[ak] == av for ak, av in r_attrs[slot].items())
+        assert r.model == r_model[slot][0] and r.provider == r_provider[slot][0] and all(r.attributes[ak] == av for ak, av in r_attrs[slot].items())
         assert (json.loads(r.attributes[T.MERGED_EXTERNAL_IDS_ATTRIBUTE]) if slot in merged_ids else None) == merged_ids.get(slot)
         assert (T.MERGED_EXTERNAL_IDS_ATTRIBUTE in r.attributes) == (slot in merged_ids)
         parts = u_parts.get(slot, _UsageParts())
@@ -498,6 +505,21 @@ def test_assembler_error_contracts(kind: str) -> None:
     else:
         with pytest.raises(hl.AssemblyError, match="non-record"):
             a.feed(cast(Any, {"not": "a record"}))
+
+
+@pytest.mark.parametrize("stated", ["model", "provider"])
+def test_a_merged_chunk_replaces_an_inherited_field_once_and_a_stated_one_never(stated: str) -> None:
+    a = hl.Assembler(H)
+    a.feed(R.Session(external_id="t::u", started_at=TS0))
+    a.feed(R.Meta(at=TS0, model="ctx-m", provider="ctx-p"))
+    a.feed(R.PromptRec(at=TS0))
+    a.feed(R.ResponseRec(at=TS0, key="k"))
+    a.feed(R.ResponseRec(at=TS0, key="k", **{stated: "first"}))
+    a.feed(R.ResponseRec(at=TS0, key="k", **{stated: "second"}))
+    (conv,) = a.finish().conversations
+    (response,) = conv.prompts[0].responses
+    other = "provider" if stated == "model" else "model"
+    assert (getattr(response, stated), getattr(response, other)) == ("first", f"ctx-{other[0]}")
 
 
 def _claude_line(uid: int, text: str = "hi") -> bytes:
