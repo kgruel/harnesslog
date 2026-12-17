@@ -470,3 +470,40 @@ def test_session_and_matched_receipt_keep_the_same_billed_model(tmp_path, select
     assert response.model == selected
     assert response.attributes.get(BILLED_MODEL_ATTRIBUTE, response.model) == "billed"
     assert conv.session_usage == [SessionModelUsage("billed", 5)]
+
+
+_BEFORE, _CLOSE, _AFTER = "2026-01-01T01:01:00Z", "2026-01-01T01:02:00Z", "2026-01-01T01:03:00Z"
+
+
+def _metered(at, model, **counts):
+    return _event("session.usage_record", at, {"usage": {"model": model, **counts}})
+
+
+def _closed(**by_model):
+    return _event("session.shutdown", _CLOSE, {"modelMetrics": {m: {"usage": u} for m, u in by_model.items()}})
+
+
+@pytest.mark.parametrize(("measured", "expected_input"), [(10, 20), (30, 34)])
+def test_a_snapshot_takes_each_field_it_lacks_from_its_receipts_and_keeps_its_own(tmp_path, measured, expected_input):
+    rows = [_start(), _metered(_BEFORE, "m", inputTokens=measured, outputTokens=2),
+            _metered(_BEFORE, "m", cacheReadTokens=4), _closed(m={"outputTokens": 5, "cacheReadTokens": 20})]
+    assert _only(_write(tmp_path, rows)).session_usage == [SessionModelUsage("m", expected_input, 5, 20)]
+
+
+@pytest.mark.parametrize(("snapshot", "expected"), [
+    ({"inputTokens": 10, "cacheReadTokens": 3}, SessionModelUsage("m", 14, None, 7)),
+    ({"cacheReadTokens": 3}, SessionModelUsage("m", None, None, 7)),
+])
+def test_a_later_period_without_input_adds_its_cache_tokens_only_to_measured_input(tmp_path, snapshot, expected):
+    rows = [_start(), _closed(m=snapshot), _metered(_AFTER, "m", cacheReadTokens=4)]
+    assert _only(_write(tmp_path, rows)).session_usage == [expected]
+
+
+def test_an_unattributable_receipt_is_unallocated_beyond_what_identified_calls_leave_unclaimed(tmp_path):
+    from harnesslog.tree import UNALLOCATED_SESSION_USAGE_ATTRIBUTE
+
+    rows = [_start(), _metered(_BEFORE, "a", inputTokens=2), _metered(_BEFORE, "b", cacheReadTokens=1),
+            _metered(_BEFORE, "elsewhere", inputTokens=20),
+            _closed(a={"cacheReadTokens": 6, "outputTokens": 1}, b={"inputTokens": 5, "outputTokens": 1})]
+    attributes = _only(_write(tmp_path, rows)).attributes
+    assert json.loads(attributes[UNALLOCATED_SESSION_USAGE_ATTRIBUTE]) == {"inputTokens": 20 - (6 - 2) - (5 - 1)}
