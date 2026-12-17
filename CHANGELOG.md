@@ -42,10 +42,20 @@
   and `Assembly.key` is None when the path names no one session (NOW-8).
 - Added `docs/guide.md` (runnable how-to samples), `docs/api.md` (`__all__`
   and the public submodule names) and `ROADMAP.md`. `tests/test_docs.py` runs
-  every guide sample in order and fails when `docs/api.md` and
-  `harnesslog.__all__` disagree, when a doc cites a ROADMAP id that has no
-  heading or table row, or when a Markdown file names an absolute
-  home-directory or scratchpad path.
+  the README and guide samples in order, and fails when `docs/api.md` lacks a
+  heading for a public name, method or property or has one for a name that is
+  not public, when Markdown cites code by line number or a DESIGN.md heading
+  that does not exist, when a CHANGELOG heading is not `[Unreleased]` or a
+  version dated by its tag, when a README link is relative or not pinned to
+  the release tag, or when a Markdown file names an absolute home-directory or
+  scratchpad path. `tests/test_docs_harnesslog.py` fails when a doc cites a
+  ROADMAP id that has no heading or table row.
+- Each `harnesslog.decoders.<format>` module has an `__all__`: `HARNESS`, plus
+  `change_paths` in `opencode` and `read_lenient` in `vscode`. The rest of
+  each module stays internal, as `docs/api.md` already said.
+- README.md links name the release tag, `v` plus `project.version`, rather
+  than `main`, so the copy on PyPI links to the files of the version it
+  describes.
 - Corrected DESIGN.md and README.md where they overclaimed. `cache_key` leaves
   the held tail out, so equal keys may differ in `Ledger.lines["held"]`. Three
   formats arrive with converted times. Reading a WAL-mode SQLite store can
