@@ -1,8 +1,8 @@
 """Aider.
 
 :func:`read_aider` yields the file's markdown constructs as units,
-:class:`AiderDecoder` turns each unit into canonical records, and the shared assembler (:mod:`harnesslog.assembly`)
-decides where they attach. Each session (delimited by ``# aider chat started
+:class:`AiderDecoder` turns each unit into canonical records, and the shared
+assembler (:mod:`harnesslog.assembly`) decides where they attach. Each session (delimited by ``# aider chat started
 at``) becomes a separate Conversation.
 
 The timezone is the bundle's, never the host's (a bundle for this harness must
@@ -212,8 +212,8 @@ class AiderDecoder:
     Identity. The conversation is ``aider::<digest>::<header time>``. The digest
     is of the bundle's identity path (the edge states the resolved absolute
     path), so one file reached by a relative and an absolute scan root gets one
-    id. Superseded candidate ids, the ids a file had under earlier spellings, are not
-    named here. They need a database, which decoding does not read.
+    id. Superseded candidate ids, the ids a file had under earlier spellings,
+    are not named here. They need a database, which decoding does not read.
     A repeated header time takes ``#2``, ``#3``, ... in file order, as before.
     """
 

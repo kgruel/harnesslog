@@ -192,10 +192,7 @@ class Conversation:
 
     @property
     def turn_count(self) -> int:
-        """Turns: one per prompt, plus the preamble turn when there is a preamble.
-
-        The parsed-conversation form of the rule a store of folded turns follows.
-        """
+        """Turns: one per prompt, plus the preamble turn when there is a preamble."""
         return len(self.prompts) + (1 if self.preamble else 0)
 
     def parent(self, kind: str) -> Lineage | None:

@@ -65,7 +65,7 @@ def _no_sources(path: PurePath) -> tuple[PurePath, ...]:
 class Harness:
     """One log format: how its sources are found, read and decoded.
 
-    ``name`` is the stored spelling (``claude_code``); its conversations'
+    ``name`` is the format's id (``claude_code``); its conversations'
     ``external_id`` starts with it. ``version`` is bumped whenever this harness's
     decoded output changes, so a cache keyed on it stays honest.
 

@@ -347,8 +347,11 @@ policy belongs to the application (NON-5).
 ./dev test      # pytest, including Hypothesis suites
 ./dev spec      # Follower protocol specs in specs/ (needs spock)
 ./dev check     # lint + test, plus specs when spock is installed
+./dev parity    # against the adapters the decoders were lifted from
 ```
 
-The 48 golden cases under `tests/fixtures/adapters/` are copied unchanged from
+`./dev parity` needs two environment variables, which `scripts/parity.sh`
+names. Neither CI nor `./dev check` runs it: its tests skip unless those
+variables are set. The 48 golden cases under `tests/fixtures/adapters/` are copied unchanged from
 the adapters the decoders were lifted from. They are in the repository, not in
 the wheel, which builds `src/harnesslog` only.

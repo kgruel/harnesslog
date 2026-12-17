@@ -120,7 +120,7 @@ def test_the_local_path_check_skips_outside_a_git_checkout(tmp_path, monkeypatch
 
 
 OTHER_PROJECT = re.compile(
-    r"siftd|stream[-_ ]?archiver|strange[-_ ]?loops|archpin|faceplate|ftsvec|platmap|rawcask|derived[-_ ]?cache|jarlift",
+    r"siftd|stream[-_ ]?archiver|strange[-_ ]?loops|archpin|faceplate|ftsvec|platmap|rawcask|derived[-_ ]?cache|jarlift|rex[-_ ]?desk",
     re.I,
 )
 STANDALONE_EXEMPT = ("tests/", "scripts/", "examples/")

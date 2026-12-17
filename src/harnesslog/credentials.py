@@ -1,10 +1,10 @@
 """A credential pattern, for consumers that redact what they keep.
 
-The library never decides when to redact; it supplies the pattern. Lifted
-verbatim from rex-desk ``rexdesk/tap.py`` (lines 49 and 52), with its bytes
-twin for consumers that redact raw lines before decoding them. To redact:
+The library never decides when to redact; it supplies the pattern, with its
+bytes twin for consumers that redact raw lines before decoding them. To redact:
 ``CREDENTIAL.subn("[redacted]", text)``.
 """
+# Lifted verbatim from rex-desk rexdesk/tap.py (lines 49 and 52).
 
 import re
 

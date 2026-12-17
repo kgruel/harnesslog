@@ -17,8 +17,8 @@ on their numbers and offsets: a line exists when its newline has been written.
 An :class:`At` is the address of one record: the unit it was decoded from, that
 unit's first line and byte offset, its index among the unit's records, and the
 source's own id for the unit when the format states one. A consumer that names
-things by byte offset (rex-desk names an event ``<offset>.<i>`` and the raw line
-``<offset>``) can join an event to its raw line on ``At.offset``.
+an event ``<offset>.<i>`` and its raw line ``<offset>`` can join the two on
+``At.offset``.
 
 Not a storage format: nothing here is written to disk by this library.
 """
@@ -53,7 +53,7 @@ class At:
     ``part`` is ``"unit"`` for a record decoded from a unit and ``"end"`` for one
     the decoder's ``finish()`` produced (the end of the stream decided it).
     ``unit`` is the unit's ordinal, from 0, in the order the units were decoded
-    (also called the origin); because it is a decode-order ordinal, it shifts
+    ; because it is a decode-order ordinal, it shifts
     across erasure of earlier lines, so durable keys should use ``(At.line, At.i)``
     or ``(At.offset, At.i)`` instead. ``line`` and ``offset`` are the unit's
     first line and its byte offset; both are None for a source not read as lines

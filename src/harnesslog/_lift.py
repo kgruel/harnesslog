@@ -1,8 +1,4 @@
-"""Small helpers the decoders call.
-
-Each function keeps its original body; its origin is named in a comment above
-it. Only what the decoders call is here.
-"""
+"""Small helpers the decoders call."""
 # Lifted from siftd (commit 692be278). Each function keeps its siftd body; the
 # comment above it names its siftd module. Only what the decoders call is here:
 # siftd's modules hold much more (storage helpers, display helpers).
@@ -145,8 +141,9 @@ def local_to_utc(value: str, *, tz: tzinfo) -> str:
 
     ``tz`` is the zone the value was written in. It is required, not defaulted to
     the host's zone, so decoding never reads the environment (the caller names
-    the zone, and it enters the cache key). A value that already carries an offset is converted, never reinterpreted. Ambiguous local
-    times resolve to the earlier instant (``fold=0``).
+    the zone, and it enters the cache key). A value that already carries an
+    offset is converted, never reinterpreted. Ambiguous local times resolve to
+    the earlier instant (``fold=0``).
     """
     return _resolve(value, naive_tz=tz).isoformat()
 
@@ -284,7 +281,11 @@ def load_jsonl_text(text: str) -> list[dict]:
 def cache_inclusive_input_tokens(
     source: str | None, native: int | None, attributes: Mapping[str, str | int],
 ) -> int | None:
-    """Known input for a response, counting cache reads as part of the input."""
+    """Known input for a response: the native count plus cache writes, or None when none is known.
+
+    Cache reads are added too when the native count excludes them: for an
+    ``anthropic`` source, or when the native count is below the reads.
+    """
 
     def cache_count(key: str) -> int:
         try:
@@ -309,7 +310,7 @@ def decode_text(data: bytes, *, errors: str = "strict") -> str:
     """``data`` decoded as ``Path.read_text(encoding="utf-8", errors=...)`` decodes a file.
 
     ``read_text`` opens in text mode, which translates ``\\r\\n`` and a lone ``\\r``
-    to ``\\n``. A decoder that was once fed a file's text is fed bytes here, so this
-    reproduces that text exactly. Raises UnicodeDecodeError as ``read_text`` does.
+    to ``\\n``. The decoders were written for a file's text and are fed bytes, so
+    this reproduces that text exactly. Raises UnicodeDecodeError as ``read_text`` does.
     """
     return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors=errors).read()

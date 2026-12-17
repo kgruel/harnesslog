@@ -1,11 +1,11 @@
 """The shared assembler: canonical records in, conversations and a ledger out.
 
-The assembler and the placement rules below are unchanged from the original
-adapters. The driving section at the end is this library's own: a decode reads a :class:`~harnesslog.harness.Bundle`
-rather than opening a path, every record carries its :class:`~harnesslog.lines.At`
-address and the line it came from, and the ledger also accounts for every line
-and names every input (see :class:`Ledger`). The inputs and the cache key over
-them are new, and live in :mod:`harnesslog.cachekey`.
+In the driving section at the end, a decode reads a
+:class:`~harnesslog.harness.Bundle` rather than opening a path. Every record
+carries its :class:`~harnesslog.lines.At` address and the line it came from,
+and the ledger accounts for every line and names every input (see
+:class:`Ledger`). The inputs and the cache key over them live in
+:mod:`harnesslog.cachekey`.
 
 Every adapter used to carry four jobs in one stateful ``parse()``: decoding its
 format, deciding conversation identity, building the Prompt -> Response tree,

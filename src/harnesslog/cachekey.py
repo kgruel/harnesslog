@@ -1,8 +1,7 @@
 """The inputs a decode reads, and a cache key over them.
 
-A caller that keeps decoded
-output keys it on :func:`cache_key`: equal keys mean equal conversations from
-:func:`harnesslog.assemble`, and an equal ledger except ``lines["held"]`` (the
+A caller that keeps decoded output keys it on :func:`cache_key`: equal keys mean
+equal conversations from :func:`harnesslog.assemble`, and an equal ledger except ``lines["held"]`` (the
 held tail is not an input). The key's preimage carries :data:`IR_VERSION`, each
 harness's ``version``, every input :func:`inputs` names, the path and the
 session key it carries, the identity path and the zone (:func:`zone`), under its

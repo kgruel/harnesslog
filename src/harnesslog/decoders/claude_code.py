@@ -119,7 +119,7 @@ def key(path: PurePath) -> SessionKey:
 
     A top-level log is ``<project>/<session>.jsonl``. A sub-agent's is
     ``<project>/<session>/subagents/**/agent-<id>.jsonl``: its sid is
-    ``<session>.<id>`` and its parent ``<session>`` (rex-desk's spelling). The
+    ``<session>.<id>`` and its parent ``<session>``. The
     ``subagents`` directory is the nearest one above the log, so a directory of
     that name further up names no session; nor does the root.
     """

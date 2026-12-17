@@ -179,7 +179,7 @@ def read_strict(bundle: Bundle) -> Iterator[object]:
 
 
 def read_lenient(bundle: Bundle) -> Iterator[tuple[Line | None, object]]:
-    """Each unit of a session file that may still be being written (a peek), as :func:`read` pairs them.
+    """Each unit of a session file that may still be being written, as :func:`read` pairs them.
 
     A line or file that does not parse is yielded as ``Malformed`` instead of
     failing the read, so a live session can still be shown. A replayed session

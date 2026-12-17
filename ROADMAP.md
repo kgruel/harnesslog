@@ -52,7 +52,8 @@ decoded output or tree shape, because a caller that caches decoded trees rebuild
 
 ### Notes
 
-- **NEXT-1.** A caller that cannot hand over a path stages a temporary directory per VS Code and OpenCode source.
+- **NEXT-1.** The VS Code and OpenCode readers open their own source, so a caller
+  that holds a source's bytes, not its files, stages a temporary directory per source.
   Make the session file and `workspace.json` declared side roles
   (`session`, `workspace`) so `inputs()` covers them and `cache_key` stops
   raising. A `.json` session has no final newline, so as `lines` it would be one
@@ -80,10 +81,10 @@ Each item names the event that revives it.
 
 | ID | Item | Revive when |
 |---|---|---|
-| LATER-1 | Export `jsonl_units` and accept JSON arrays | A caller imports `harnesslog.assembly.jsonl_units`, or reads day files itself |
-| LATER-2 | A decoder-free `tail_lines` | A caller tails growing files itself and its capture store does not cover them |
-| LATER-3 | Extract a generic line core (`Line`, `At`, `split_lines`, `Follower`) | A second caller outside agent logs imports them |
-| LATER-4 | A shared growing-file Hypothesis rule set | A third implementation of the rules appears. Ship it dev-only |
+| LATER-1 | Export `jsonl_units` and accept JSON arrays | A caller imports `harnesslog.assembly.jsonl_units`, or a caller reads JSONL that is not an agent log and wants this reader |
+| LATER-2 | A decoder-free `tail_lines` | A caller tails growing files that are not agent logs, and nothing it already uses tails them |
+| LATER-3 | Extract a generic line core (`Line`, `At`, `split_lines`, `Follower`) | A caller that reads logs other than agent logs imports `Line`, `At`, or `Follower` |
+| LATER-4 | A shared growing-file Hypothesis rule set | Three test suites implement the append, truncate, and replace rules of `FollowerStateMachine`. Ship it dev-only |
 | LATER-5 | Incremental assembly from a `Follower` | A caller's partial live assembler disagrees with `assemble` on a golden, or listing latency is measured as a problem |
 | LATER-6 | Resume a `Cursor` without replaying the file | A measured resume of the largest followed log is too slow. Needs a decoder-state snapshot per format |
 | LATER-7 | The `records` function shadows the `harnesslog.records` module | The next breaking release, or a consumer reports it |

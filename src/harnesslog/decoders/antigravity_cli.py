@@ -6,7 +6,8 @@ decides where they attach.
 
 The decoder opens nothing. The model and the workspace are *facts* the edge
 extracts (:func:`facts`) from the root's stores, with a caller-owned cache for
-the two shared ones instead of a process-wide ``functools.cache``. A background task's log is a declared side input (role
+the two shared ones instead of a process-wide ``functools.cache``. A
+background task's log is a declared side input (role
 ``tasks``: the files of the conversation's own ``tasks/`` directory), looked up
 by the name the completion notice gives, wherever the transcript was written.
 
@@ -415,13 +416,11 @@ def _skipped(at: str | None, reason: str) -> list[Record]:
 
 
 def _planner_usage(unit: dict) -> tuple[Usage | None, dict[str, int]]:
-    """A PLANNER_RESPONSE's usage snapshot, in the stored convention, or nothing when it carries none.
+    """A PLANNER_RESPONSE's usage snapshot, input including cache reads, or nothing when it carries none.
 
-    Antigravity's native ``input_tokens`` EXCLUDES cache reads, so the stored input is
-    the sum. ``uncached_input_sql`` (the default branch for a ``google``-source row)
-    subtracts ``cache_read`` again, which recovers the native input exactly. Storing
-    the native value would make the cost path subtract the cached part a second time
-    and under-count uncached input.
+    Antigravity's native ``input_tokens`` EXCLUDES cache reads, so the input here is
+    the sum. A consumer that subtracts ``cache_read_input_tokens`` to get uncached
+    input recovers the native input exactly.
     """
     native_input = unit.get("input_tokens")
     output = unit.get("output_tokens")
