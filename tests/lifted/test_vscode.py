@@ -413,6 +413,13 @@ class TestDecoding:
         assert [b.block_type for b in response.content] == ["unkeyed"]
         assert [r.reason for r in records if isinstance(r, Unknown)] == ["part:no-kind"]
 
+    def test_a_call_the_decoded_session_does_not_list_is_named_by_its_own_part(self):
+        decoder = vscode.VSCodeDecoder(Source(kind="file", location=Path("/x/s.json")))
+        decoder.decode(vscode.SessionUnit(session={"sessionId": "s", "requests": []}))
+        records = decoder.decode(vscode.RequestUnit(request=_request(_invocation("c1", isComplete=True))))
+        (call,) = [r for r in records if type(r).__name__ == "ToolCallRec"]
+        assert (call.call_id, call.name) == ("c1", "copilot_readFile")
+
     def test_a_request_or_part_that_is_not_an_object_is_counted_not_fatal(self, tmp_path):
         path = _session_json(tmp_path, ["a stray string", _request("a stray part", {"value": "answer"})])
         (conv,) = adapt(vscode).parse(S(kind="file", location=path))
