@@ -384,12 +384,18 @@ def test_a_named_attribute_is_spelled_only_where_it_is_defined() -> None:
 
 
 def test_copilot_discovery_reads_copilot_home_when_it_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``$COPILOT_HOME`` set after the decoder is imported still moves the roots, as OpenCode's variables do."""
-    log = tmp_path / "copilot-home" / "session-state" / "abc" / "events.jsonl"
-    log.parent.mkdir(parents=True)
-    log.write_bytes(b"")
+    """``$COPILOT_HOME`` set after the decoder is imported still moves the roots, as OpenCode's variables do.
+    Its ``session-state`` replaces the home-directory defaults, and roots given to discover replace it."""
+    at_home = tmp_path / "home" / ".copilot" / "session-state" / "old" / "events.jsonl"
+    moved = tmp_path / "copilot-home" / "session-state" / "abc" / "events.jsonl"
+    given = tmp_path / "given" / "session-state" / "xyz" / "events.jsonl"
+    for log in (at_home, moved, given):
+        log.parent.mkdir(parents=True)
+        log.write_bytes(b"")
+    copilot = BY_NAME["copilot_cli"]
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot-home"))
-    assert list(hl.discover(BY_NAME["copilot_cli"])) == [log]
+    assert list(hl.discover(copilot)) == [moved]
+    assert list(hl.discover(copilot, [tmp_path / "given"])) == [given]
     monkeypatch.delenv("COPILOT_HOME")
-    assert list(hl.discover(BY_NAME["copilot_cli"])) == []
+    assert list(hl.discover(copilot)) == [at_home]
