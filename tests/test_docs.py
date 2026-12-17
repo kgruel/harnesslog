@@ -645,10 +645,10 @@ def test_each_release_tag_has_a_heading() -> None:
 # --- README.md links -------------------------------------------------------------------------------
 
 _LINK = re.compile(
-    r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)"  # [text](url) and ![alt](url)
+    r"\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)"  # [text](url "title"), ![alt](url)
     r"|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?"  # [label]: url
-    r"|\b(?:href|src)=\"([^\"]+)\"",  # HTML
-    re.M,
+    r"|\b(?:href|src)\s*=\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s\"'=<>`]+))",  # HTML, quoted or not
+    re.M | re.I,
 )
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
@@ -660,25 +660,32 @@ def _repository() -> str:
 
 
 def _readme_link_problems(text: str, repository: str, version: str, exists: set[str]) -> list[str]:
-    owner_repo = repository.removeprefix("https://github.com/")
+    """Each relative link of ``text``, and each URL of a file in ``repository`` that is not pinned to
+    v<version> or names no file in ``exists``, in the order they appear.
+
+    A URL counts wherever it appears outside a fence, so autolinks and bare URLs count. Trailing
+    punctuation ends a bare URL, as GitHub's autolinks end."""
+    owner_repo = re.escape(repository.removeprefix("https://github.com/"))
     in_repo = re.compile(
-        rf"^https://(?:github\.com/{re.escape(owner_repo)}/(?:blob|tree|raw)|raw\.githubusercontent\.com/{re.escape(owner_repo)})"
-        r"/([^/]+)/([^#?]*)"
+        rf"\bhttps?://(?:www\.)?(?:github\.com/{owner_repo}/(?:blob|tree|raw)|raw\.githubusercontent\.com/{owner_repo})"
+        r"/([^/\s]+)/([^#?\s<>()\[\]\"'`]*?)(?=[.,:;!?*_~]*(?:[\s#?<>()\[\]\"'`]|$))",
+        re.I,
     )
-    problems = []
-    for m in _LINK.finditer(_outside_fences(text)):
+    text = _outside_fences(text)
+    problems: list[tuple[int, str]] = []
+    for m in _LINK.finditer(text):
         url = next(group for group in m.groups() if group)
-        if url.startswith("#"):
-            continue
-        if not _SCHEME.match(url):
-            problems.append(f"{url}: relative, so PyPI cannot follow it; use {repository}/blob/v{version}/<path>")
-        elif target := in_repo.match(url):
-            ref, path = target.groups()
-            if ref != f"v{version}":
-                problems.append(f"{url}: pinned to {ref}, not v{version}")
-            if path.rstrip("/") not in exists:
-                problems.append(f"{url}: no {path} in this tree")
-    return problems
+        if not url.startswith("#") and not _SCHEME.match(url):
+            problems.append(
+                (m.start(), f"{url}: relative, so PyPI cannot follow it; use {repository}/blob/v{version}/<path>")
+            )
+    for m in in_repo.finditer(text):
+        ref, path = m.groups()
+        if ref != f"v{version}":
+            problems.append((m.start(), f"{m.group()}: pinned to {ref}, not v{version}"))
+        if path.rstrip("/") not in exists:
+            problems.append((m.start(), f"{m.group()}: no {path} in this tree"))
+    return [problem for _, problem in sorted(problems, key=lambda found: found[0])]
 
 
 def test_the_readme_link_rules() -> None:
