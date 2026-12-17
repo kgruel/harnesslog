@@ -17,7 +17,6 @@ from pathlib import Path, PurePath
 
 from harnesslog._lift import decode_text, discover_files, hide_from_text_search, parse_block
 from harnesslog.assembly import read_jsonl
-from harnesslog.decoders import antigravity_cli, codex_cli, copilot_cli, pi_agent, vscode
 from harnesslog.harness import Bundle, Harness, SessionKey
 from harnesslog.records import (
     Ignored,
@@ -244,12 +243,32 @@ def discover(locations=None) -> Iterator[Path]:
     yield from discover_files(locations, DEFAULT_LOCATIONS, ["**/*.jsonl"])
 
 
-_OTHER_JSONL_HARNESSES = (codex_cli, pi_agent, copilot_cli, vscode, antigravity_cli)
+_OTHER_HARNESS_MARKERS = (
+    ".codex/sessions", ".codex\\sessions",
+    ".pi/agent/sessions", ".pi\\agent\\sessions",
+    ".copilot/session-state", ".copilot\\session-state",
+)
 
 
 def can_handle(path: Path) -> bool:
-    """Return True if this harness can decode the file at ``path``."""
-    return path.suffix == ".jsonl" and not any(other.can_handle(path) for other in _OTHER_JSONL_HARNESSES)
+    """Return True if this harness can decode the file at ``path``.
+
+    Any ``.jsonl`` file except those under another jsonl harness's folders:
+    Codex, Pi and Copilot CLI's roots, VS Code's chat sessions, Antigravity's
+    ``brain/.system_generated``, and a ``session-state/<id>/events.jsonl``
+    (Copilot CLI's, also under ``$COPILOT_HOME``, which need not hold ``.copilot``).
+    """
+    if path.suffix != ".jsonl":
+        return False
+    path_str = str(path)
+    if any(marker in path_str for marker in _OTHER_HARNESS_MARKERS):
+        return False
+    parts = path.parts
+    if "chatSessions" in parts or "emptyWindowChatSessions" in parts:
+        return False
+    if "brain" in parts and ".system_generated" in parts:
+        return False
+    return not (path.name == "events.jsonl" and path.parent.parent.name == "session-state")
 
 
 _IGNORED_TYPES = frozenset({
