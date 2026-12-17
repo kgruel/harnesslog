@@ -64,10 +64,7 @@ EDGE: dict[str, str] = {
         "decoders.opencode.discover",
         "decoders.pi_agent.discover",
         "decoders.vscode.discover",
-        "decoders.codex_cli.can_handle",
-        "decoders.copilot_cli.can_handle",
-        "decoders.pi_agent.can_handle",
-    ], "discovery walks the roots; a claim may check a path against the expanded home directory"),
+    ], "discovery walks the roots"),
     "decoders.opencode.can_handle": "reads the schema of a database not named opencode.db",
     "decoders.copilot_cli.<module>": "the default roots honour $COPILOT_HOME",
     **dict.fromkeys([
@@ -245,7 +242,7 @@ def test_the_edge_list_only_shrinks():
     impure = _scan()
     stale = sorted(name for name in EDGE if name not in impure)
     assert not stale, f"listed in EDGE but no longer does I/O; remove: {stale}"
-    assert len(EDGE) <= 41
+    assert len(EDGE) <= 38
 
 
 def test_imports_are_stdlib_and_the_library_itself():

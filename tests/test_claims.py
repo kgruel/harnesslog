@@ -110,3 +110,22 @@ def test_the_host_copilot_home_is_restored():
         pass
     assert (os.environ.get("COPILOT_HOME"), copilot_cli.DEFAULT_LOCATIONS) == before
 
+
+
+def test_codex_claims_its_rollout_files_not_every_sessions_folder():
+    """Codex CLI names each session ``rollout-<time>-<uuid>.jsonl`` under ``sessions``. Another format's
+    ``.jsonl`` in a folder named ``sessions`` (Pi's, in a root without ``.pi``) is not Codex's."""
+    codex = BY_NAME["codex_cli"]
+    assert codex.claims(Path("/srv/codex/sessions/2026/12/07/rollout-2026-12-07T10-00-00-x.jsonl"))
+    assert not codex.claims(Path("/data/sessions/notes.jsonl"))
+    assert not codex.claims(Path("/data/pi/sessions/--work-proj--/2026-12-07T10-00-00_x.jsonl"))
+
+
+def test_copilot_claims_its_session_state_layout_wherever_the_root_is():
+    """``session-state/<id>/events.jsonl`` is Copilot CLI's in any root, so a ``$COPILOT_HOME`` without
+    ``.copilot`` needs no environment to be claimed."""
+    copilot = BY_NAME["copilot_cli"]
+    with _copilot_home(None):
+        assert copilot.claims(Path("/srv/copilot-home/session-state/abc/events.jsonl"))
+        assert not copilot.claims(Path("/srv/copilot-home/session-state/abc/nested/events.jsonl"))
+        assert not copilot.claims(Path("/srv/copilot-home/abc/events.jsonl"))

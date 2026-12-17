@@ -107,10 +107,12 @@ def _parse_one(tmp_path, records, name="s.jsonl"):
 class TestCodexCliAdapter:
 
     def test_can_handle(self):
-        assert codex_cli.can_handle(Source(kind="file", location=Path("/mock/sessions/test.jsonl")))
+        rollout = "2026/12/07/rollout-2026-12-07T10-00-00-x.jsonl"
+        assert codex_cli.can_handle(Source(kind="file", location=Path("/mock/sessions") / rollout))
+        assert not codex_cli.can_handle(Source(kind="file", location=Path("/mock/sessions/test.jsonl")))
         assert not codex_cli.can_handle(Source(kind="file", location=FIXTURES_DIR / "codex_cli_minimal.jsonl"))
-        assert not codex_cli.can_handle(Source(kind="sqlite", location=Path("/mock/sessions/s.jsonl")))
-        assert codex_cli.can_handle(default_location_source(codex_cli))
+        assert not codex_cli.can_handle(Source(kind="sqlite", location=Path("/mock/sessions") / rollout))
+        assert codex_cli.can_handle(default_location_source(codex_cli, rollout))
 
     def test_parse_full(self, tmp_path):
         conv = _only(fixture_source(tmp_path, "codex_cli_minimal.jsonl", "sessions").as_path)
