@@ -1,186 +1,190 @@
 # Design
 
-`harnesslog` separates reading bytes from decoding and assembling them. The
-pipeline is `read -> decode -> assemble`:
+`harnesslog` separates reading bytes from decoding and assembling them:
+`read -> decode -> assemble`.
 
-1. **The edge** (`harnesslog.edge`) reads a source's bytes, any declared side
-   inputs, and any extracted facts into an immutable `Bundle`.
-2. **A harness reader** (`Harness.read(bundle)`) turns the bundle into
-   `(Line | None, unit)` pairs, yielding `Malformed` for any unit it cannot
-   parse.
-3. **A decoder** (`Harness.decoder(bundle)`) maps each unit to zero or more
-   canonical records (`harnesslog.records`), plus optional end-of-stream records
-   from `finish()`. Empty returns become `Unknown`, making decoding total by
-   construction.
-4. **The assembler** (`harnesslog.assembly.Assembler`) folds the record stream
-   into a session tree (`harnesslog.tree`: `Conversation -> Prompt -> Response
-   -> ToolCall`) and a `Ledger` accounting for every line, unit, record
-   disposition, and input.
+1. The edge (`harnesslog.edge`) reads a source's bytes, its declared side inputs,
+   and its extracted facts into an immutable `Bundle`.
+2. A harness reader (`Harness.read(bundle)`) turns the bundle into
+   `(Line | None, unit)` pairs. It yields `Malformed` for a unit it cannot parse.
+3. A decoder (`Harness.decoder(bundle)`) maps each unit to canonical records
+   (`harnesslog.records`), plus end-of-stream records from `finish()`. An empty
+   result becomes `Unknown`, so decoding is total.
+4. The assembler (`Assembler`) folds the records into a tree
+   (`Conversation -> Prompt -> Response -> ToolCall`) and a `Ledger`.
 
-The library has no storage format and writes no file of its own. SQLite is the
-one exception: opening a WAL-mode database read-only (OpenCode's `opencode.db`,
-Antigravity's stores, any SQLite file `opencode.HARNESS.claims` inspects)
-creates its `-wal` and `-shm` files when absent, and leaves them
-([ROADMAP.md](ROADMAP.md#now) NOW-2). The store's path is percent-encoded into
-the SQLite URI, so `#`, `?` and `%` in it name that path (NOW-1).
+The library writes no file of its own and has no storage format. One exception:
+SQLite creates `-wal` and `-shm` files when you open a WAL-mode database
+read-only and they are absent, and it leaves them. This affects OpenCode, the
+Antigravity stores, and any SQLite file `opencode.HARNESS.claims` inspects. The
+store's path is percent-encoded into the SQLite URI, so `#`, `?`, and `%` in it
+are literal. In a directory that is not writable, OpenCode's reader raises
+`AdapterParseError`, and Antigravity's `workspace` fact becomes `None` without an
+error (NOW-2).
 
 ## Local invariants
 
 - **Decoding reads only its bundle.** A `Bundle` holds the source's lines, the
-  side inputs its harness declares (raw bytes or directory maps), the facts it
-  extracts, and a timezone. Everything outside the edge is a pure function of
-  its `Bundle`.
-- **A line exists when its newline is written.** Lines are numbered from 1, keep
-  their byte offset and their raw bytes including the trailing `b"\n"`, and
-  concatenate back to the source when none are erased. An erased line is a
-  tombstone with `data=None` (`offset` may also be `None`): readers skip it
-  while surviving lines keep their original numbers and byte offsets. Bytes
-  after the last newline are *held* (`Bundle.held`): never decoded, never
-  counted as malformed, and counted once in the ledger. `open_file` and
-  `Follower` share `split_lines`, so a snapshot read and a live tail agree on
-  which lines exist.
+  side inputs its harness declares, the facts it extracts, and a timezone.
+  Everything outside the edge is a pure function of the `Bundle`.
+- **A line exists when its newline is written.** Lines count from 1, keep their
+  byte offset and raw bytes including the trailing `b"\n"`, and concatenate back
+  to the source when none are erased. Bytes after the last newline are held
+  (`Bundle.held`): never decoded, never counted malformed, counted once in the
+  ledger. `open_file` and `Follower` share `split_lines`, so a snapshot and a
+  live tail agree on which lines exist.
 - **Every line and every record is accounted for.** Each line in `Bundle.lines`
-  is counted once in `Ledger.lines` under `unit` (starts a unit), `malformed`,
-  `erased`, `blank`, `continued` (inside a multi-line unit), or `unread` (no
-  unit began at or before it, e.g. a file Aider does not claim as a history
-  file). A non-empty `Bundle.held` increments `Ledger.lines["held"]` by 1. Every
-  unit yields at least one record (`Unknown` when malformed or unrecognized),
-  and each record receives exactly one `Disposition` (`Ledger.dispositions`), so
+  is counted once in `Ledger.lines` as `unit` (starts a unit), `malformed`,
+  `erased`, `blank`, `continued` (inside a multi-line unit), or `unread` (no unit
+  began at or before it, such as a file Aider does not claim). A non-empty
+  `Bundle.held` adds 1 to `Ledger.lines["held"]`. Every unit yields at least one
+  record, and each record gets one `Disposition`, so
   `Ledger.records == Ledger.disposed`.
-- **Every record has an address.** `At` identifies the unit, its starting line
-  and byte offset, the record's index within the unit, and the source's own unit
-  id when the format states one. `records()` also yields the raw `Line`, so a
-  consumer can inspect fields a decoder does not project.
-- **Times are the source's where the source writes ISO 8601.** Records from
-  Claude Code, Codex CLI, Pi, Antigravity CLI and Copilot CLI keep the source's
-  timestamp digits (`CONVERTED_TIMES` in `tests/test_invariants.py` names the
-  exceptions). Converting them to canonical instants is the consumer's job.
-  Three formats arrive converted: Aider's local wall time becomes UTC with the
-  bundle's zone, and OpenCode's and VS Code's epoch milliseconds become UTC
-  ISO 8601. The assembler writes a tool call's `completed_at` attribute in UTC.
-  A format that writes local wall time (`Harness.local_time=True`, i.e. Aider)
-  needs an explicit timezone (`tz`). Nothing reads the host's zone. A
-  conversation's default `started_at` and `ended_at` are the event timestamps
-  naming its earliest and latest instants, kept as the source wrote them. A
-  timestamp with no readable instant counts only when none has one (NOW-7).
+- **Every record has an address.** `At` names the unit, its starting line and
+  byte offset, the record's index within the unit, and the source's own unit id
+  when the format states one. `records()` also yields the raw `Line`, so a
+  consumer can read a field the decoder does not project.
+- **Times stay as the source wrote them where it writes ISO 8601.** Claude Code,
+  Codex CLI, Pi, Antigravity CLI, and Copilot CLI keep the source's digits
+  (`CONVERTED_TIMES` in `tests/test_invariants.py` names the exceptions).
+  Converting to instants is the consumer's job. Three formats arrive converted:
+  Aider's local wall time becomes UTC using the bundle's zone, and OpenCode and
+  VS Code epoch milliseconds become UTC ISO 8601. The assembler writes a tool
+  call's `completed_at` in UTC. A format that writes local wall time
+  (`Harness.local_time=True`, which is Aider) needs an explicit `tz`. Nothing
+  reads the host's zone.
+- **Conversation bounds are chosen by instant and keep the source's spelling.**
+  `started_at` and `ended_at` default to the earliest and latest instants among
+  event timestamps, each as written, offset included. A timestamp with no
+  readable instant counts only when none has one. Convert before you compare
+  bounds across conversations.
 - **The session key comes from the path**, before a byte is read
-  (`Harness.key`). Content-stated conversation ids are preserved as each
-  conversation's `external_id` (`<harness>::<session>`, or
-  `<harness>::<session>::agent::<agent>` for sub-agents).
-  `Assembly.key_disagreements` lists conversations whose stated id disagrees
-  with the path's key (for example, a forked sub-agent whose opening records
-  name another session); the path's key stays `Assembly.key`.
+  (`Harness.key`). A conversation's own stated id is kept as `external_id`:
+  `<harness>::<session>`, or `<harness>::<session>::agent::<agent>` for a
+  sub-agent. `Assembly.key_disagreements` lists conversations whose stated id
+  differs from the path's key, such as a forked sub-agent whose opening records
+  name another session. The path's key stays `Assembly.key`.
+- **A malformed side store names no workspace.** VS Code's `workspace.json`, and
+  Antigravity's `history.jsonl` and `conversation_summaries.db`, can hold invalid
+  bytes or another JSON shape. The bad line or row costs itself, and the
+  workspace is `None` or comes from the lines that still parse. Check for a
+  missing workspace yourself if it matters.
+- **`claims` is not a classifier.** Each harness's own layout has one claimant,
+  pinned by `tests/test_claims.py`. A `.jsonl` in no known layout can still have
+  several (Claude Code and Codex CLI both claim `export/sessions/x.jsonl`). Route
+  by the root you discovered from, not by the first match in `HARNESSES`.
+- **A live stream never names its conversation.** Claude Code, Codex CLI, Pi, and
+  Copilot CLI state their `Session` in `finish()`, and a `Follower` never runs
+  `finish()`. Copilot's usage receipts and Claude's sub-agent sidecar and lineage
+  records arrive there too. Name the session from `Follower.bundle.key` and read
+  the sidecar from `Follower.bundle.side`.
+- **Aider ids follow `identity_path`.** The id is
+  `aider::<digest of identity_path>::<header time>`. Moving the project or
+  reading it through another mount renames every conversation unless you pin
+  `identity_path`. `open_file` defaults it to the resolved absolute path.
+  `Bundle.of` has no default and digests `str(path)` as given, so a relative path
+  names other conversations than `open_file` of the same file.
 
 ## Purity
 
-`tests/test_purity.py` enforces the purity boundary statically by walking the
-AST of every module under `src/harnesslog/`:
+`tests/test_purity.py` walks the AST of every module under `src/harnesslog/`:
 
 - Calls that touch the filesystem, environment, clock, host timezone (including
-  `astimezone()` / `astimezone(None)` and `fromtimestamp()` without an explicit
-  zone), subprocesses, or process-lifetime caches (`@functools.cache`,
-  `@lru_cache`) are forbidden everywhere outside a shrink-only allowlist
-  (`EDGE`).
-- Any new I/O outside `EDGE` fails tests; any function listed in `EDGE` that no
-  longer performs I/O also fails until removed from the list.
-- Imports across `src/harnesslog/` are pinned to the Python standard library and
-  `harnesslog` itself.
-- Two stated format exceptions remain in `EDGE` because their readers open their
-  own sources (`Harness.lines` is `False`): OpenCode (`opencode.db`, SQLite WAL
-  mode) and VS Code (`chatSessions/*.json` and `*.jsonl`, plus the workspace's
-  `workspace.json`). Their decodes are not pure functions of `Bundle` and raise
-  `NotCacheable` from `cache_key()`.
+  `astimezone()` and `fromtimestamp()` without a zone), subprocesses, or
+  process-lifetime caches are forbidden outside the shrink-only allowlist `EDGE`.
+  New I/O outside `EDGE` fails, and so does an `EDGE` function that no longer
+  performs I/O.
+- Imports are pinned to the standard library and `harnesslog`.
+- OpenCode (`opencode.db`) and VS Code (`chatSessions/*.json`, `*.jsonl`, and the
+  workspace's `workspace.json`) stay in `EDGE` because their readers open their
+  own sources (`Harness.lines` is `False`). Their decodes are not pure functions
+  of `Bundle`, and `cache_key` raises `NotCacheable` for them. Their bundles hold
+  only a path, and a `Follower` cannot follow them.
 - Discovery (`discover`), path claiming (`claims`), and fact extraction
-  (`facts`, e.g. reading Antigravity's shared root stores through a caller-owned
-  `SideCache`) also live at the edge.
+  (`facts`) also live at the edge. `claims` may open a file.
+- `discover(h)` with no roots reads each decoder module's own
+  `DEFAULT_LOCATIONS`. Nothing in `src/` reads `Harness.roots` (NOW-6). Copilot
+  CLI's defaults read `$COPILOT_HOME` once at import. OpenCode's read
+  `$XDG_DATA_HOME` and `$OPENCODE_DB` on each call.
 
 ## Addressing
 
-`Line` is a standalone value `(n, offset, data)` with no external dependencies,
-so any line-oriented capture store converts to and from it without loss:
+`Line(n, offset, data)` has no external dependencies, so any line-oriented
+capture store converts to and from it without loss. A live line has `n >= 1`, a
+starting `offset`, and `data` that includes its `b"\n"`. An erased line has
+`data is None` and may have `offset is None`. Readers skip it, `Ledger.lines`
+counts it as `"erased"`, and surviving lines keep their `n` and `offset`.
 
-- Live line: `n >= 1`, `offset` is the starting byte offset, `data` includes the
-  terminating `b"\n"`.
-- Erased line: `data is None` (`offset` may also be `None`). Readers skip it;
-  `Ledger.lines` counts it under `"erased"`; surviving lines retain their
-  original `n` and `offset`.
+`At(part, unit, line, offset, i, native)` addresses each record:
 
-`At(part, unit, line, offset, i, native)` addresses each yielded record:
-
-- `part` is `"unit"` for records from a unit and `"end"` for records produced by
-  `decoder.finish()`.
-- `unit` is a 0-based decode-order ordinal (`None` for `"end"`). Because it
-  shifts when an earlier line is erased, durable external keys should use
-  `(At.line, At.i)` or `(At.offset, At.i)`.
-- `line` and `offset` are the unit's first line number and byte offset (`None`
-  for `lines=False` harnesses and `"end"` records).
-- `i` is the record's 0-based index within its unit (or within `finish()`).
+- `part` is `"unit"` for unit records and `"end"` for `finish()` records.
+- `unit` is a 0-based decode-order ordinal, `None` for `"end"`. It shifts when an
+  earlier line is erased, so durable keys use `(At.line, At.i)` or
+  `(At.offset, At.i)`.
+- `line` and `offset` are the unit's first line and byte offset. They are `None`
+  for `lines=False` harnesses and `"end"` records.
+- `i` is the record's 0-based index within its unit, or within `finish()`.
 - `native` is the format's own id for the unit (`Harness.native`), if any.
 
-In any format with one unit per line (`Harness.unit_per_line=True`),
-`(At.offset, At.i)` uniquely names every unit record. One built-in format can
-start two units on the same byte line: Aider parses markdown as text, where a
-lone `\r` acts as a text line break inside one `b"\n"`-delimited `Line`. Both
-units carry that line's `At.line` and `At.offset` and differ in `At.unit`.
+With one unit per line (`Harness.unit_per_line=True`), `(At.offset, At.i)`
+uniquely names every unit record. Aider is the exception. It parses markdown as
+text, where a lone `\r` is a line break inside one `b"\n"`-delimited `Line`, so
+two units can share `At.line` and `At.offset` and differ in `At.unit`.
 
 ## Assembly placement rules
 
-Decoders emit flat canonical records (`Session`, `Meta`, `PromptRec`,
-`ResponseRec`, `ToolCallRec`, `ToolResultRec`, `UsageRec`, `PatchRec`,
-`LineageRec`, `SessionUsageRec`, `Ignored`, `Unknown`) and never construct tree
-structure directly. `Assembler` applies one uniform set of placement rules:
+Decoders emit flat records (`Session`, `Meta`, `PromptRec`, `ResponseRec`,
+`ToolCallRec`, `ToolResultRec`, `UsageRec`, `PatchRec`, `LineageRec`,
+`SessionUsageRec`, `Ignored`, `Unknown`) and never build tree structure.
+`Assembler` applies one set of rules:
 
-- **Orphans:** a response (or tool call without a response) arriving before any
-  prompt goes to `Conversation.preamble` rather than being dropped or attached
-  to a synthetic prompt.
-- **Containers:** a tool call with no response since the latest prompt gets an
+- **Orphans.** A response, or a tool call without a response, that arrives before
+  any prompt goes to `Conversation.preamble`.
+- **Containers.** A tool call with no response since the latest prompt gets an
   empty response container, counted in `Ledger.synthesized`.
-- **Merge:** prompts or responses sharing a `key` within the same turn merge
-  (content appended, usage snapshot replaced, first id and timestamp kept,
-  absorbed ids recorded in `merged_external_ids`). A response key seen in an
+- **Merge.** Prompts or responses that share a `key` within one turn merge:
+  content appends, the usage snapshot is replaced, the first id and timestamp
+  stay, and absorbed ids go to `merged_external_ids`. A response key seen in an
   earlier turn opens a new response after an intervening prompt.
-- **Pairing:** a `ToolResultRec` patches the earliest open `ToolCall` matching
-  `call_id`; results arriving before their call wait until the call appears or
-  become `ORPHAN` at stream end. Duplicate `call_id` calls receive distinct
-  `<id>:<rank>` ids with `call_occurrence` attributes. A call keeps its start
-  timestamp; the result timestamp is stored as `completed_at`.
-- **Usage:** `ResponseRec.usage` is a snapshot (replaces on merge); `UsageRec`
-  is an increment (sums). Explicit `parent_key` / `target_key` references never
-  redirect to another response and become `ORPHAN` if their target never
-  appears.
-- **Timestamps:** every record's timestamp is timeline evidence. Undated prompts
-  and responses inherit the nearest earlier timestamp (or nearest later one if
-  none precedes them); undated tool calls stay `None`.
-- **Identity and lineage:** `Session` records open or name conversations (with
-  `Harness.default_session` as fallback). A conversation keeps at most one
-  parent per lineage relation (`subagent`, `fork`, `resume`, `branch`); a second
-  link for the same relation is `IGNORED`. Every event is numbered from 0 in
-  arrival order (`sequence`).
+- **Pairing.** A `ToolResultRec` patches the earliest open `ToolCall` with the
+  same `call_id`. A result that arrives first waits for its call, and becomes
+  `ORPHAN` at stream end if none appears. Duplicate `call_id` calls get distinct
+  `<id>:<rank>` ids and `call_occurrence` attributes. A call keeps its start
+  timestamp, and the result's timestamp is stored as `completed_at`.
+- **Usage.** `ResponseRec.usage` is a snapshot and replaces on merge. `UsageRec`
+  is an increment and sums. A `parent_key` or `target_key` never redirects to
+  another response, and becomes `ORPHAN` if its target never appears.
+- **Timestamps.** Undated prompts and responses inherit the nearest earlier
+  timestamp, or the nearest later one if none precedes them. Undated tool calls
+  stay `None`.
+- **Identity and lineage.** `Session` records open or name conversations, with
+  `Harness.default_session` as the fallback. A conversation keeps at most one
+  parent per lineage relation (`subagent`, `fork`, `resume`, `branch`). A second
+  link for the same relation is `IGNORED`. Events are numbered from 0 in arrival
+  order (`sequence`). Tree nodes carry no `At` (NEXT-3).
 
 ## Caching and versioning
 
-Because re-decoding scales with bytes rather than session count (individual
-agent logs can reach tens of megabytes), consumers may cache assembled output
-against three values:
+Re-decoding scales with bytes, and agent logs can reach tens of megabytes, so a
+consumer may cache assembled output against three values:
 
 - `IR_VERSION` (currently `1`): bumped when the record or tree types change in
   shape or meaning.
 - `Harness.version` (currently `2` per format): bumped when a format's decoded
   output changes. `tests/test_invariants.py` pins each format's
-  `(version, golden digest)` pair, so a change to golden output fails until the
-  pin is edited. It also compares the pins with those at the last release tag
-  before HEAD (at a release commit, the tag before HEAD's own): a changed digest
-  needs a greater version, and a version never goes down.
-  Output the goldens do not exercise is not pinned, so the claim is that golden
-  output cannot change between releases without a bump
-  ([ROADMAP.md](ROADMAP.md#now) NOW-5).
+  `(version, golden digest)` pair and compares the pins with those at the last
+  release tag before HEAD. A changed digest needs a greater version, and a
+  version never goes down. Output the goldens do not exercise is not pinned, so
+  the claim is only that golden output cannot change between releases without a
+  bump.
 - `cache_key(bundle)`: a SHA-256 hex digest. Equal keys give equal
   `assemble(bundle).conversations` and an equal ledger except
-  `Ledger.lines["held"]`. The held tail is not an input, so a bundle with and
-  without an unterminated tail share a key. Across library versions this rests
-  on the version bump above.
+  `Ledger.lines["held"]`, because the held tail is not an input. No test checks
+  that implication. Tests pin only that the key changes with each input it names
+  and ignores the held tail. Across library versions the claim rests on the
+  version bump.
 
-The `cache_key` preimage is compact, sorted-key UTF-8 JSON:
+The preimage is compact, sorted-key UTF-8 JSON:
 
 ```json
 {
@@ -197,65 +201,67 @@ The `cache_key` preimage is compact, sorted-key UTF-8 JSON:
 }
 ```
 
-- `inputs` is the list returned by `inputs(bundle)` as `(role, sha256, size)`:
-  - `primary`: SHA-256 and byte length of live decoded lines (excluding
-    `Bundle.held` and erased lines).
-  - `erased`: present when any line has `data is None`; carries the SHA-256 of
-    the canonical JSON list of erased line numbers and their count, preventing
-    collisions with shorter files or genuine blank lines.
-  - `side:<role>`: each declared or present side input (`None` hash when absent;
-    for a directory, SHA-256 of its sorted `[name, sha256, size]` listing).
-  - `fact:<name>`: SHA-256 and byte length of each extracted fact's canonical
-    JSON.
-- `tz` is encoded by `zone(bundle.tz)` and inverted by `parse_zone(value)`:
-  `["iana", key]` for `zoneinfo.ZoneInfo`, or `["offset", microseconds]` for
-  `datetime.timezone` (never a bare timezone name, which is ambiguous). Other
-  `tzinfo` subclasses and local-time bundles without a zone raise `ValueError`.
-  Note that IANA zones are keyed by zone name, not by the host's tzdata version.
-- `lines=False` harnesses (OpenCode, VS Code) raise `NotCacheable`. A rule
-  change to the preimage bumps `v`.
+- `inputs` is the list `inputs(bundle)` returns, as `(role, sha256, size)`:
+  - `primary`: the live decoded lines, excluding `Bundle.held` and erased lines.
+  - `erased`: present when any line has `data is None`. It hashes the canonical
+    JSON list of erased line numbers, so an erased bundle never collides with a
+    shorter file or with blank lines.
+  - `side:<role>`: each declared side input, with a `None` hash when absent. A
+    directory hashes its sorted `[name, sha256, size]` listing.
+  - `fact:<name>`: the canonical JSON of each extracted fact.
+- `tz` is `zone(bundle.tz)`, inverted by `parse_zone`: `["iana", key]` for
+  `ZoneInfo`, or `["offset", microseconds]` for `datetime.timezone`. A bare zone
+  name is ambiguous and never used. Other `tzinfo` classes, and a local-time
+  bundle without a zone, raise `ValueError`. IANA zones are keyed by name, not by
+  the host's tzdata version.
+- `lines=False` harnesses raise `NotCacheable`. A change to the preimage bumps
+  `v`.
 
-## Live tailing (`Follower`, `Cursor`, `SideCache`)
+## Live tailing
 
-`Follower` tails any format with `Harness.lines=True` and
-`Harness.unit_per_line=True` (excluding Aider, OpenCode, and VS Code):
+`Follower` tails any format with `Harness.lines` and `Harness.unit_per_line`.
+That excludes Aider, OpenCode, and VS Code.
 
-- **Caller-owned polling:** `poll() -> (records, reset)` is non-blocking and
-  opens the file before `os.fstat` to inspect `(st_dev, st_ino)` and byte size
-  without TOCTOU races.
-- **Resets and disappearance:** if the file is replaced, truncated below the
-  consumed offset, or any declared side input or extracted fact changes, the
-  follower restarts decoding from the beginning. `reset` is `True` only if at
-  least one line was previously read (nothing is retracted before output has
-  been emitted). On replacement or truncation, `since` resets to `1` because
-  line numbers from the old file do not name lines of the new one. If a
-  previously seen file disappears, `poll()` returns `([], False)` and
-  `Follower.deleted` becomes `True` until a file reappears (triggering a
-  replacement reset).
-- **Resuming with `Cursor`:** `since`, `from_end=True`, and `cursor=...` are
-  mutually exclusive attach modes. Passing a saved
-  `Cursor(device, inode, offset, next_line, next_unit)` replays lines
-  `1..next_line - 1` silently to seed decoder state, emits from `next_line`
-  onward, and resets to line 1 if the file changed incarnation or shrank.
-- **Stream vs snapshot differences:** a live `Follower` agrees with
-  `records(open_file(...))` on every line except two stated cases: `finish()`
-  records are omitted while the stream is still open, and Antigravity steps
-  written out of step order across separate polls keep arrival order.
-- **`SideCache`:** a caller-owned memo for shared side stores (such as
-  Antigravity's root `history.jsonl` and `conversation_summaries.db`). Entries
-  stay valid while `(inode, size, mtime_ns)` of the main file and every
-  companion file in `also` (e.g. SQLite `-wal`) remain unchanged.
+- **Caller-owned polling.** `poll() -> (records, reset)` is non-blocking. It opens
+  the file before `os.fstat`, so `(st_dev, st_ino)` and size describe the opened
+  file without a race.
+- **Resets.** A replaced file, a file truncated below the consumed offset, or a
+  changed side input or fact restarts decoding from the start. `reset` is `True`
+  only if a line was read before, since nothing was emitted to retract
+  otherwise. Replacement or truncation also resets `since` to `1`, because old
+  line numbers do not name lines of the new file. On `reset`, drop
+  everything earlier returned for that path, then apply the new batch.
+- **Disappearance.** When a seen file disappears, `poll()` returns `([], False)`
+  and `Follower.deleted` is `True` until a file reappears. The reappearance is a
+  replacement reset.
+- **Resume.** `since`, `from_end=True`, and `cursor=` are mutually exclusive.
+  A saved `Cursor(device, inode, offset, next_line, next_unit)` replays lines
+  `1..next_line - 1` silently to seed decoder state, emits from `next_line`, and
+  resets to line 1 if the file changed incarnation or shrank. The replay reads the
+  whole file (LATER-6).
+- **Stream versus snapshot.** A live `Follower` agrees with
+  `records(open_file(...))` except that `finish()` records are omitted while the
+  stream is open, and Antigravity steps written out of order across polls keep
+  arrival order.
+- **Inode identity.** Any inode change is a replacement. A sync tool that renames
+  a copy over the file on every run resets every time, even with an unchanged
+  prefix (NON-2). Agent harnesses append in place.
+- **`SideCache`.** A caller-owned memo for shared side stores, such as
+  Antigravity's root `history.jsonl` and `conversation_summaries.db`. An entry
+  stays valid while `(inode, size, mtime_ns)` of the main file and of every
+  companion file in `also` is unchanged. The caller decides its lifetime and
+  uses one per thread.
 
-For formats that cannot be tailed line by line, `decoders.vscode.read_lenient`
-reads an in-progress VS Code patch log without failing on a torn trailing patch,
-and `decoders.opencode.change_paths` returns the database and its `-wal` path to
-watch for changes.
+For formats that cannot be tailed by line, `decoders.vscode.read_lenient` reads an
+in-progress VS Code patch log without failing on a torn trailing patch, and
+`decoders.opencode.change_paths` names the database and its `-wal` file to watch.
 
 ## Custom harnesses
 
-`harnesslog.decoders.HARNESSES` is a plain tuple, not a plugin registry. To add
-a format, construct a `Harness` value and pass it to `open_file`, `records`,
-`assemble`, or `Follower`:
+`harnesslog.decoders.HARNESSES` is a plain tuple, not a registry. To add a format,
+construct a `Harness` and pass it to `open_file`, `records`, `assemble`, or
+`Follower`. Bump its `version` whenever decoded output changes, because cache
+keys trust it.
 
 ```python
 from collections.abc import Iterable, Iterator
@@ -306,40 +312,47 @@ bundle = Bundle.of(MY_HARNESS, "demo.jsonl", b'{"role":"user","text":"hi","ts":"
 assembly = assemble(bundle)
 ```
 
-Key optional fields on `Harness`:
+Optional `Harness` fields:
 
-- `side_inputs(path)`: declare companion files or directories by role name.
-- `facts(path, cache)` and `fact_sources(path)`: extract values from shared
-  external stores using `SideCache`, and list the paths `Follower` should watch
-  for invalidation.
-- `native(unit)`: return the source's own unit identifier for `At.native`.
-- `tool_aliases`: map format-specific tool names to canonical tool names.
-- Capability flags: `lines=True`, `unit_per_line=True`, `local_time=False`,
+- `side_inputs(path)`: companion files or directories, by role name.
+- `facts(path, cache)` and `fact_sources(path)`: values from shared external
+  stores through `SideCache`, and the paths a `Follower` watches for invalidation.
+- `native(unit)`: the source's own unit id, for `At.native`.
+- `tool_aliases`: format-specific tool names to canonical names. The library does
+  not apply it.
+- Flags: `lines=True`, `unit_per_line=True`, `local_time=False`,
   `container=False`.
 
 ## Scope and redaction
 
-Out of scope for `harnesslog`: on-disk storage, OTel/OTLP export, web/HTML
-exports, display projections (summaries, titles, meters), cost or pricing tables,
-PID-to-log discovery, and async I/O.
+Out of scope: on-disk storage, OTel and OTLP export, web and HTML exports,
+display projections (summaries, titles, meters), cost tables, PID-to-log
+discovery, and async I/O.
 
-The library never decides when to redact log content, but exports `CREDENTIAL`
-and `CREDENTIAL_BYTES` (compiled regular expressions matching common token
-prefixes such as GitHub, GitLab, Slack, AWS, and Anthropic keys) for consumers
-that redact before or after decoding:
+The library never decides when to redact. It exports `CREDENTIAL` and
+`CREDENTIAL_BYTES`, compiled patterns for eight token prefixes. Redacting before
+capture changes byte offsets, so addresses name the redacted bytes. A wider
+policy belongs to the application (NON-5).
 
-```python
-from harnesslog import CREDENTIAL
+## Consumers
 
-redacted, count = CREDENTIAL.subn("[redacted]", text)
-```
+siftd decodes every captured source through harnesslog and folds the trees into
+a disposable index it rebuilds from captured bytes. It keeps source naming, host
+facts, erasure policy, its own session-id canonicalization, per-source
+fingerprints, and a build stamp made of `IR_VERSION` and every `Harness.version`.
+It depends on a local checkout, not the PyPI release.
+
+A second consumer archives other JSONL feeds and takes no runtime dependency. It
+copies patterns: splitting on `b"\n"` only and holding the tail, per-line byte
+decoding, a ledger, the `Follower` protocol checked against the mutants in
+`specs/follower.spock`, and golden-digest pins.
 
 ## Development
 
 ```bash
-./dev setup     # uv sync (Python 3.12+)
+./dev setup     # uv sync
 ./dev lint      # ty + ruff
-./dev test      # pytest (including Hypothesis property and stateful suites)
-./dev spec      # formal Follower protocol checks in specs/ (optional; requires spock)
-./dev check     # lint + test (+ specs when spock is installed)
+./dev test      # pytest, including Hypothesis suites
+./dev spec      # Follower protocol specs in specs/ (needs spock)
+./dev check     # lint + test, plus specs when spock is installed
 ```
