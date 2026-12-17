@@ -601,6 +601,12 @@ def test_the_line_citation_pattern() -> None:
     ]
 
 
+def test_a_line_citation_may_start_with_a_relative_prefix() -> None:
+    text = "`./src/x.py:4`, ../dev:3, .github/ci.yml:7"
+    files = {"src/x.py", "dev", ".github/ci.yml"}
+    assert _line_citations(text, files) == ["./src/x.py:4", "../dev:3", ".github/ci.yml:7"]
+
+
 def test_markdown_cites_symbols_not_line_numbers() -> None:
     names = _tree_files(ROOT)
     files = _path_suffixes(names)
