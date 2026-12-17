@@ -2,8 +2,8 @@
 
 How to decode, tail, key, and cache coding-agent logs with `harnesslog`. Every
 `python runnable` sample runs in order, in one namespace, in an empty directory
-(`tests/test_docs.py`). Design and rules: [DESIGN.md](../DESIGN.md). Names and
-errors: [api.md](api.md).
+(`tests/test_docs.py`). [DESIGN.md](../DESIGN.md) states the rules, and
+[api.md](api.md) lists every name and what it raises.
 
 ## Decode bytes you already hold
 
@@ -78,9 +78,11 @@ tail is outside the key ([DESIGN.md](../DESIGN.md#caching-and-versioning)).
 
 ## Key what you store by address
 
-Name a stored record by `(At.offset, At.i)` or `(At.line, At.i)`, never by
-`At.unit` ([Addressing](../DESIGN.md#addressing)). The raw `Line` comes with each
-record, so a field the decoder does not project is one `json.loads` away.
+In a format with one unit per line, name a stored record by `(At.offset, At.i)`
+or `(At.line, At.i)`. `At.unit` shifts when an earlier line is erased. Aider can
+start two units on one line, so its keys also need `At.unit`
+([Addressing](../DESIGN.md#addressing)). The raw `Line` comes with each record,
+so a field the decoder does not project is one `json.loads` away.
 
 ```python runnable
 keys = [(at.offset, at.i) for at, _rec, _raw in records(snap) if at.part == "unit"]
@@ -245,8 +247,9 @@ finally:
 
 ## Expect a SQLite read to create files
 
-Opening a WAL-mode database read-only creates `-wal` and `-shm` beside it, and
-`OPENCODE.claims` does this to any WAL-mode SQLite file. Read a copy in a
+Opening a WAL-mode database read-only creates its `-wal` and `-shm` files when
+they are absent. `OPENCODE.claims` opens every file not named `opencode.db`, so
+it does the same to any WAL-mode SQLite file it checks. Read a copy in a
 writable directory ([DESIGN.md](../DESIGN.md#local-invariants)).
 
 ```python runnable
@@ -304,8 +307,9 @@ def unit_records(items):
 assert unit_records(Follower(CLAUDE, live).poll()[0]) == unit_records(records(open_file(CLAUDE, live)))
 ```
 
-- Pass roots to `discover`, set `$COPILOT_HOME` before importing the Copilot
-  decoder, and name zones explicitly.
+- Pass roots to `discover`. Set `$COPILOT_HOME` before importing the Copilot
+  decoder. Set or clear `$XDG_DATA_HOME` and `$OPENCODE_DB`. Name zones
+  explicitly.
 - Key cached output on `(cache_key, your fold version)`.
 
 ## Add a format

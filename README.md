@@ -41,10 +41,10 @@ new_records, reset = tail.poll()
 
 ## Documentation
 
-- [Guide](docs/guide.md): how to decode, tail, key, and cache.
-- [API reference](docs/api.md): every public name, with the supported formats.
-- [DESIGN.md](DESIGN.md): invariants, addressing, cache keys, and why.
-- [ROADMAP.md](ROADMAP.md): open items and non-goals.
-- [CHANGELOG.md](CHANGELOG.md): release history.
+- [Guide](https://github.com/kgruel/harnesslog/blob/main/docs/guide.md): how to decode, tail, key, and cache.
+- [API reference](https://github.com/kgruel/harnesslog/blob/main/docs/api.md): every public name, with the supported formats.
+- [DESIGN.md](https://github.com/kgruel/harnesslog/blob/main/DESIGN.md): invariants, addressing, cache keys, and why.
+- [ROADMAP.md](https://github.com/kgruel/harnesslog/blob/main/ROADMAP.md): open items and non-goals.
+- [CHANGELOG.md](https://github.com/kgruel/harnesslog/blob/main/CHANGELOG.md): release history.
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/kgruel/harnesslog/blob/main/LICENSE).

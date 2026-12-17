@@ -8,22 +8,23 @@
 2. A harness reader (`Harness.read(bundle)`) turns the bundle into
    `(Line | None, unit)` pairs. It yields `Malformed` for a unit it cannot parse.
 3. A decoder (`Harness.decoder(bundle)`) maps each unit to canonical records
-   (`harnesslog.records`), plus end-of-stream records from `finish()`. An empty
-   result becomes `Unknown`, so decoding is total.
+   (`harnesslog.records`), plus end-of-stream records from `finish()`. A
+   `Malformed` unit and an empty result both become `Unknown`, so decoding is
+   total.
 4. The assembler (`Assembler`) folds the records into a tree
    (`Conversation -> Prompt -> Response -> ToolCall`) and a `Ledger`.
 
-The library writes no file of its own and has no storage format. One exception:
-SQLite creates `-wal` and `-shm` files when you open a WAL-mode database
-read-only and they are absent, and it leaves them. This affects OpenCode, the
-Antigravity stores, and any SQLite file `opencode.HARNESS.claims` inspects. The
-store's path is percent-encoded into the SQLite URI, so `#`, `?`, and `%` in it
-are literal. In a directory that is not writable, OpenCode's reader raises
-`AdapterParseError`, and Antigravity's `workspace` fact becomes `None` without an
-error (NOW-2).
-
 ## Local invariants
 
+- **The library writes no file of its own** and has no storage format. SQLite is
+  the one exception. When you open a WAL-mode database read-only and its `-wal`
+  and `-shm` files are absent, SQLite creates them and leaves them. This affects
+  OpenCode, the Antigravity stores, and any SQLite file passed to
+  `opencode.HARNESS.claims`, which opens every path not named `opencode.db`. The
+  store's path is percent-encoded into the SQLite URI, so `#`, `?`, and `%` in it
+  are literal. In a directory that is not writable, OpenCode's reader raises
+  `AdapterParseError`, and Antigravity's `workspace` fact becomes `None` without
+  an error (NOW-2).
 - **Decoding reads only its bundle.** A `Bundle` holds the source's lines, the
   side inputs its harness declares, the facts it extracts, and a timezone.
   Everything outside the edge is a pure function of the `Bundle`.
@@ -70,9 +71,10 @@ error (NOW-2).
   workspace is `None` or comes from the lines that still parse. Check for a
   missing workspace yourself if it matters.
 - **`claims` is not a classifier.** Each harness's own layout has one claimant,
-  pinned by `tests/test_claims.py`. A `.jsonl` in no known layout can still have
-  several (Claude Code and Codex CLI both claim `export/sessions/x.jsonl`). Route
-  by the root you discovered from, not by the first match in `HARNESSES`.
+  pinned by `tests/test_claims.py`. Outside those layouts, Claude Code claims
+  every `.jsonl`, and Codex CLI claims every `.jsonl` with a `sessions` path
+  component. So `export/sessions/x.jsonl` has both as claimants. Route by the
+  root you discovered from, not by the first match in `HARNESSES`.
 - **A live stream never names its conversation.** Claude Code, Codex CLI, Pi, and
   Copilot CLI state their `Session` in `finish()`, and a `Follower` never runs
   `finish()`. Copilot's usage receipts and Claude's sub-agent sidecar and lineage
@@ -204,10 +206,11 @@ The preimage is compact, sorted-key UTF-8 JSON:
 - `inputs` is the list `inputs(bundle)` returns, as `(role, sha256, size)`:
   - `primary`: the live decoded lines, excluding `Bundle.held` and erased lines.
   - `erased`: present when any line has `data is None`. It hashes the canonical
-    JSON list of erased line numbers, so an erased bundle never collides with a
-    shorter file or with blank lines.
-  - `side:<role>`: each declared side input, with a `None` hash when absent. A
-    directory hashes its sorted `[name, sha256, size]` listing.
+    JSON list of erased line numbers, and its size is their count. An erased
+    bundle never collides with a shorter file or with blank lines.
+  - `side:<role>`: each role the harness declares and any other role the bundle
+    holds, with a `None` hash when absent. A directory hashes its sorted
+    `[name, sha256, size]` listing.
   - `fact:<name>`: the canonical JSON of each extracted fact.
 - `tz` is `zone(bundle.tz)`, inverted by `parse_zone`: `["iana", key]` for
   `ZoneInfo`, or `["offset", microseconds]` for `datetime.timezone`. A bare zone
@@ -235,10 +238,12 @@ That excludes Aider, OpenCode, and VS Code.
   and `Follower.deleted` is `True` until a file reappears. The reappearance is a
   replacement reset.
 - **Resume.** `since`, `from_end=True`, and `cursor=` are mutually exclusive.
-  A saved `Cursor(device, inode, offset, next_line, next_unit)` replays lines
+  `from_end=True` decodes the existing complete lines once, in the constructor,
+  and sets `since` to the next line. A saved
+  `Cursor(device, inode, offset, next_line, next_unit)` replays lines
   `1..next_line - 1` silently to seed decoder state, emits from `next_line`, and
-  resets to line 1 if the file changed incarnation or shrank. The replay reads the
-  whole file (LATER-6).
+  resets to line 1 if the file changed incarnation or shrank. The replay reads
+  the whole file (LATER-6).
 - **Stream versus snapshot.** A live `Follower` agrees with
   `records(open_file(...))` except that `finish()` records are omitted while the
   stream is open, and Antigravity steps written out of order across polls keep
@@ -355,4 +360,9 @@ decoding, a ledger, the `Follower` protocol checked against the mutants in
 ./dev test      # pytest, including Hypothesis suites
 ./dev spec      # Follower protocol specs in specs/ (needs spock)
 ./dev check     # lint + test, plus specs when spock is installed
+./dev parity    # against siftd's adapters, with SIFTD_SRC and FROZEN set
 ```
+
+Neither CI nor `./dev check` runs `./dev parity`. The 48 golden cases under
+`tests/fixtures/adapters/` are siftd's, copied unchanged. They are in the
+repository, not in the wheel, which builds `src/harnesslog` only.

@@ -27,14 +27,15 @@ citations resolve:
 ### Notes
 
 - **NOW-2.** SQLite creates the companion files on a `mode=ro` open of a WAL-mode
-  database. Antigravity's fact readers catch `sqlite3.Error` and return `None`, so
-  a read-only copy of the same bytes gets a different `cache_key`. Fix: separate
+  database. Antigravity's fact readers catch `sqlite3.Error`, so in a directory
+  that is not writable the `workspace` fact is `None`. A read-only copy of the
+  same bytes then gets a different `cache_key`. Fix: separate
   "no store" from "store unreadable", by a raised `AdapterParseError` or a
   distinct fact value. `immutable=1` ignores un-checkpointed WAL frames, which
   `change_paths` exists to watch, so lean no. Size S.
 - **NOW-6.** `discover(h)` reads each decoder's `DEFAULT_LOCATIONS`. OpenCode's
   defaults depend on environment per call and Copilot's at import, so one static
-  field cannot hold them. Lean remove, which touches the eight decoders, the
+  field cannot hold them. Undecided. Lean remove, which touches the eight decoders, the
   custom-harness example in DESIGN.md, and `docs/api.md`. Size S.
 
 ## Next
@@ -56,8 +57,9 @@ decoded output or tree shape, because siftd rebuilds only when one of them chang
 - **NEXT-1.** siftd stages a temporary directory per VS Code and OpenCode source.
   Make the session file and `workspace.json` declared side roles
   (`session`, `workspace`) so `inputs()` covers them and `cache_key` stops
-  raising. This changes the meaning of `Harness.lines` and the Purity section of
-  DESIGN.md.
+  raising. A `.json` session has no final newline, so as `lines` it would be one
+  held tail. This changes the meaning of `Harness.lines` and the Purity section
+  of DESIGN.md.
 - **NEXT-2.** Same shape as NEXT-1, with roles `db` and `wal`.
   `sqlite3.Connection.deserialize` loads the main image only and loses
   un-checkpointed WAL frames. Staging files inside `read` is I/O outside `EDGE`.

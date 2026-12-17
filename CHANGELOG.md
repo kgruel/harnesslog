@@ -35,11 +35,11 @@
   mismatched tag used to report success without uploading.
 - Corrected source comments: `cache_key` equality leaves `lines["held"]` out,
   and `Assembly.key` is None when the path names no one session (NOW-8).
-- Added `docs/guide.md` (adoption walkthrough, guarantees, integration seams,
-  pitfalls), `docs/api.md` (`__all__` and the public submodule names) and
-  `ROADMAP.md`. `tests/test_docs.py` runs every guide sample in order and fails
-  when `docs/api.md` and `harnesslog.__all__` disagree, when a doc cites a
-  ROADMAP id that has no heading, or when a Markdown file names an absolute
+- Added `docs/guide.md` (runnable how-to samples), `docs/api.md` (`__all__`
+  and the public submodule names) and `ROADMAP.md`. `tests/test_docs.py` runs
+  every guide sample in order and fails when `docs/api.md` and
+  `harnesslog.__all__` disagree, when a doc cites a ROADMAP id that has no
+  heading or table row, or when a Markdown file names an absolute
   home-directory or scratchpad path.
 - Corrected DESIGN.md and README.md where they overclaimed. `cache_key` leaves
   the held tail out, so equal keys may differ in `Ledger.lines["held"]`. Three

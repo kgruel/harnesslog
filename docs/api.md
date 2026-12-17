@@ -2,8 +2,8 @@
 
 The contract is the package's `__all__` plus the submodule entries below.
 `tests/test_docs.py` fails when `__all__` and this page disagree, and when a
-submodule entry stops resolving. Semantics: [DESIGN.md](../DESIGN.md). Tasks:
-[guide.md](guide.md).
+submodule entry stops resolving. [DESIGN.md](../DESIGN.md) explains the rules
+behind these names, and the [guide](guide.md) shows them in use.
 
 The library's own exceptions derive from `DecodeError`. A bad caller argument
 raises `ValueError`. Reading a primary file raises `OSError`.
@@ -26,28 +26,28 @@ raises `ValueError`. Reading a primary file raises `OSError`.
 
 `@dataclass(frozen=True) Harness(name, info, version, roots, read, decoder, key, discover, claims, default_session=None, side_inputs=<none>, facts=None, fact_sources=<none>, native=None, tool_aliases={}, lines=True, unit_per_line=True, local_time=False, container=False)`.
 
-One log format as a value; built-in ones are `harnesslog.decoders.<format>.HARNESS`.
+One log format as a value. Built-in ones are `harnesslog.decoders.<format>.HARNESS`.
 
 | Field | Meaning |
 |---|---|
 | `name` | The id prefix of its conversations' `external_id` (`claude_code`) |
 | `info` | `tree.HarnessInfo`, copied onto every `Conversation.harness` |
-| `version` | Bump when decoded output changes; enters `cache_key` |
+| `version` | Bump when decoded output changes. Enters `cache_key` |
 | `roots` | Not read by `discover` (NOW-6) |
 | `read(bundle)` | Yields `(Line or None, unit or Malformed)` |
 | `decoder(bundle)` | One stateful `Decoder` per bundle |
 | `key(path)` | `SessionKey` from the path alone, or `None` |
-| `discover(roots or None)` | Candidate paths; touches the filesystem |
+| `discover(roots or None)` | Candidate paths. Touches the filesystem |
 | `claims(path)` | Whether the harness would read `path`. May open the file (OpenCode opens SQLite) |
 | `default_session(bundle)` | The `Session` used when the stream states none |
 | `side_inputs(path)` | Role to file or directory, from the path alone |
 | `facts(path, cache)` / `fact_sources(path)` | Values extracted from shared stores, and the files they come from |
 | `native(unit)` | The source's own id for a unit, put on `At.native` |
-| `tool_aliases` | Tool name to canonical name, for consumers; the library does not apply it |
-| `lines` | False: the reader opens its own source (OpenCode, VS Code); no follow, no cache key |
-| `unit_per_line` | False: a unit spans lines (Aider); no follow |
+| `tool_aliases` | Tool name to canonical name, for consumers. The library does not apply it |
+| `lines` | False: the reader opens its own source (OpenCode, VS Code). No `Follower`, no cache key |
+| `unit_per_line` | False: a unit spans lines (Aider). No `Follower` |
 | `local_time` | True: a bundle must carry `tz` (Aider) |
-| `container` | siftd's session-dedup strategy; the library does not read it |
+| `container` | siftd's session-dedup strategy. The library does not read it |
 
 Compares by field. Not hashable. Construction validates nothing.
 
@@ -65,12 +65,12 @@ Compares by field. Not hashable. Construction validates nothing.
 
 Everything one decode may read. `held` is the unterminated tail. `side` maps declared roles to contents, `None` for an absent file. Construction validates nothing: a local-time bundle without `tz` fails later, in `records`, `assemble`, or `cache_key`.
 
-- `Bundle.of(harness, path, data=b"", **kw) -> Bundle`: split `data` with `split_lines`; `kw` passes the other fields. No filesystem access.
+- `Bundle.of(harness, path, data=b"", **kw) -> Bundle`: splits `data` with `split_lines`. `kw` passes the other fields. No filesystem access.
 - `bundle.key -> SessionKey | None`: `harness.key(path)`.
 
 ### `Line`
 
-`@dataclass(frozen=True, slots=True) Line(n: int, offset: int | None, data: bytes | None)`. `n` counts from 1; `data` includes its `b"\n"`. A line is erased when `data is None`.
+`@dataclass(frozen=True, slots=True) Line(n: int, offset: int | None, data: bytes | None)`. `n` counts from 1, and `data` includes its `b"\n"`. A line is erased when `data is None`.
 
 ### `At`
 
@@ -80,7 +80,7 @@ A record's address ([Addressing](../DESIGN.md#addressing)).
 
 ### `split_lines`
 
-`split_lines(data: bytes, *, first: int = 1, offset: int = 0) -> tuple[list[Line], bytes]`. Splits on `b"\n"` only. Returns the complete lines and the held tail.
+`split_lines(data: bytes, *, first: int = 1, offset: int = 0) -> tuple[list[Line], bytes]`. Splits on `b"\n"` only. Returns the complete lines and the held tail. Never raises for bytes.
 
 ### `discover`
 
@@ -90,9 +90,9 @@ A record's address ([Addressing](../DESIGN.md#addressing)).
 
 `open_file(harness, path, *, tz=None, cache=None, identity_path=None) -> Bundle`.
 
-Reads the source's bytes, side inputs, and facts. `tz` and `identity_path` apply to a local-time harness, and `identity_path` defaults to `str(path.resolve())`. A `lines=False` harness reads nothing and returns `Bundle(harness, path)`.
+Reads the source's bytes, side inputs, and facts. `tz` is kept only for a local-time harness, and for one `identity_path` defaults to `str(path.resolve())`. A `lines=False` harness reads nothing and returns `Bundle(harness, path)`.
 
-Raises `ValueError` for a local-time harness without `tz`, and `OSError` from the primary file. A missing side file is `None`. A malformed side store names no workspace instead of raising ([DESIGN.md](../DESIGN.md#purity)).
+Raises `ValueError` for a local-time harness without `tz`, and `OSError` from the primary file. A missing side file is `None`. A malformed side store names no workspace instead of raising ([Local invariants](../DESIGN.md#local-invariants)).
 
 ### `read_side`
 
@@ -117,7 +117,7 @@ Returns the memoized `load(path)` while `(st_ino, st_size, st_mtime_ns)` of `pat
 - `bundle -> Bundle`: path, side inputs, facts, and zone of the current decode, with no lines.
 - `deleted -> bool`: a previously seen file was absent on the last poll.
 
-Raises `ValueError` in the constructor when the harness is not `lines and unit_per_line`, a local-time harness has no `tz`, `since < 1`, two of `since`, `from_end`, and `cursor` are given, or the cursor is inconsistent. The constructor and `poll` raise what `read_facts` raises, and `poll` raises decoder errors. Reset, resume, and identity rules: [Live tailing](../DESIGN.md#live-tailing).
+Raises `ValueError` in the constructor when the harness is not `lines and unit_per_line`, a local-time harness has no `tz`, `since < 1`, two of `since`, `from_end`, and `cursor` are given, or the cursor is inconsistent. The constructor and `poll` raise what `read_facts` raises, and `poll` raises decoder errors. [Live tailing](../DESIGN.md#live-tailing) gives the reset, resume, and identity rules.
 
 ### `Cursor`
 
@@ -133,7 +133,7 @@ Raises `ValueError` in the constructor when the harness is not `lines and unit_p
 
 ### `decode_units`
 
-`decode_units(units, decoder, *, native=None, start=0) -> Iterator[...]`. As `decode` without `finish()`, numbering units from `start`; the `Follower` uses it.
+`decode_units(units, decoder, *, native=None, start=0) -> Iterator[...]`. As `decode` without `finish()`, numbering units from `start`. The `Follower` uses it.
 
 ### `assemble`
 
@@ -159,9 +159,9 @@ Raises `ValueError` for a missing zone. `AssemblyError` for a decoder that retur
 
 `cache_key(bundle) -> str`. SHA-256 hex over a canonical preimage ([Caching and versioning](../DESIGN.md#caching-and-versioning)).
 
-Raises `NotCacheable` for a `lines=False` harness; `ValueError` for a local-time bundle without `tz`, or a zone `zone()` cannot name.
+Raises `NotCacheable` for a `lines=False` harness, and `ValueError` for a local-time bundle without `tz`, or a zone `zone()` cannot name.
 
-Equality claim and test coverage: [Caching and versioning](../DESIGN.md#caching-and-versioning).
+[Caching and versioning](../DESIGN.md#caching-and-versioning) states what equal keys promise and what the tests check.
 
 ### `inputs`
 
@@ -189,7 +189,7 @@ Equality claim and test coverage: [Caching and versioning](../DESIGN.md#caching-
 
 ### `AssemblyError`
 
-`class AssemblyError(DecodeError)`. Raised by `Assembler.finish` and `assemble`; see `assemble`.
+`class AssemblyError(DecodeError)`. Raised by `Assembler.finish` and `assemble`. See `assemble` for the causes.
 
 ### `NotCacheable`
 
@@ -205,7 +205,7 @@ Equality claim and test coverage: [Caching and versioning](../DESIGN.md#caching-
 
 ## Module `harnesslog.records`
 
-What a decoder emits. Import names from the module (`from harnesslog.records import Session`): `harnesslog.records` as a package attribute is the function `records` (LATER-7). Record classes are `@dataclass(frozen=True, kw_only=True)`. Placement: [Assembly placement rules](../DESIGN.md#assembly-placement-rules).
+What a decoder emits. Import names from the module (`from harnesslog.records import Session`): `harnesslog.records` as a package attribute is the function `records` (LATER-7). Record classes are `@dataclass(frozen=True, kw_only=True)`. [Assembly placement rules](../DESIGN.md#assembly-placement-rules) says where each record goes.
 
 ### `Record`
 
@@ -217,7 +217,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `Session`
 
-`Session(external_id, started_at=None, ended_at=None, infer_end=True, workspace_path=None, branch=None, attributes={}, superseded_external_ids=(), inherited_external_ids=())`. Opens or names a conversation; a different `external_id` closes the current one. `infer_end=False` stops `ended_at` being inferred from event times, so it stays `None` unless a `Session` states it.
+`Session(external_id, started_at=None, ended_at=None, infer_end=True, workspace_path=None, branch=None, attributes={}, superseded_external_ids=(), inherited_external_ids=())`. Opens or names a conversation. A different `external_id` closes the current one. `infer_end=False` stops `ended_at` being inferred from event times, so it stays `None` unless a `Session` states it.
 
 ### `Meta`
 
@@ -229,7 +229,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `ResponseRec`
 
-`ResponseRec(at, content=[], external_id=None, key=None, model=None, provider=None, usage=None, usage_details={}, attributes={})`. `usage` is a snapshot; chunks sharing `key` merge.
+`ResponseRec(at, content=[], external_id=None, key=None, model=None, provider=None, usage=None, usage_details={}, attributes={})`. `usage` is a snapshot. Chunks sharing `key` merge.
 
 ### `ToolCallRec`
 
@@ -241,7 +241,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `UsageRec`
 
-`UsageRec(at, usage, usage_details={}, target_key=None)`. An increment; sums.
+`UsageRec(at, usage, usage_details={}, target_key=None)`. An increment. Increments sum.
 
 ### `SessionUsageRec`
 
@@ -249,7 +249,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `PatchRec`
 
-`PatchRec(at, attributes, target_key=None)`. Late response attributes; later wins.
+`PatchRec(at, attributes, target_key=None)`. Late response attributes. The later value wins.
 
 ### `LineageRec`
 
@@ -257,15 +257,15 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `Ignored`
 
-`Ignored(reason)`. Deliberately not stored; counted by reason.
+`Ignored(reason)`. Not stored, and counted by reason.
 
 ### `Unknown`
 
-`Unknown(reason="unrecognized")`. Not recognized; counted.
+`Unknown(reason="unrecognized")`. Not recognized, and counted.
 
 ### `Malformed`
 
-`@dataclass(frozen=True) Malformed(line: int, error: str)`. A reader's unit for an unparseable line; becomes `Unknown(reason="malformed")` without reaching the decoder.
+`@dataclass(frozen=True) Malformed(line: int, error: str)`. A reader's unit for an unparseable line. It becomes `Unknown(reason="malformed")` without reaching the decoder.
 
 ### `CONTENT_REVISION_ATTRIBUTE`
 
@@ -349,7 +349,7 @@ Property: `len(prompts)`, plus 1 when there is a preamble.
 
 ### `CALL_OCCURRENCE_ATTRIBUTE`
 
-`"call_occurrence"`: rank of a call that reuses an earlier `call_id`; its `external_id` is `<id>:<rank>`.
+`"call_occurrence"`: rank of a call that reuses an earlier `call_id`. Its `external_id` is `<id>:<rank>`.
 
 ## Module `harnesslog.assembly`
 
@@ -357,7 +357,7 @@ Importable, not in `__all__`. No compatibility promise.
 
 ### `stated_key`
 
-`stated_key(external_id: str) -> SessionKey`. Parses `<harness>::<sid>` or `<harness>::<session>::agent::<agent>` (NEXT-4).
+`stated_key(external_id: str) -> SessionKey`. Parses `<harness>::<sid>`, or `<harness>::<session>::agent::<agent>` to sid `<session>.<agent>` with parent `<session>` (NEXT-4).
 
 ### `read_jsonl`
 
@@ -365,7 +365,7 @@ Importable, not in `__all__`. No compatibility promise.
 
 ### `jsonl_units`
 
-`jsonl_units(lines) -> Iterator[tuple[Line, dict | Malformed]]`. Skips erased and blank lines; a line that is not UTF-8, not JSON, or not an object is `Malformed`.
+`jsonl_units(lines) -> Iterator[tuple[Line, dict | Malformed]]`. Skips erased and blank lines. A line that is not UTF-8, not JSON, or not an object is `Malformed`.
 
 ## Module `harnesslog.decoders`
 
@@ -373,7 +373,7 @@ Eight modules, each defining `HARNESS`. Everything else in them is internal.
 
 ### `HARNESSES`
 
-Tuple of the eight harnesses. Not a registry.
+Tuple in this order: `claude_code`, `codex_cli`, `pi_agent`, `antigravity_cli`, `aider`, `opencode`, `vscode`, `copilot_cli`. Not a registry, and not a classifier order, because claims overlap ([Local invariants](../DESIGN.md#local-invariants)).
 
 ### `claude_code.HARNESS`
 
@@ -418,8 +418,8 @@ Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's
 | `claude_code` | `~/.config/claude/projects`, `~/.claude/projects` | JSON line | `<session>`, or `<session>.<agent>` with parent `<session>` for `<session>/subagents/**/agent-<id>.jsonl` |
 | `codex_cli` | `~/.codex/sessions` | JSON line | UUID ending `rollout-<time>-<uuid>.jsonl` |
 | `pi_agent` | `~/.pi/agent/sessions` | JSON line | UUID after `<time>_` |
-| `antigravity_cli` | `~/.gemini/antigravity-cli`; reads `brain/<id>/.system_generated/logs/transcript_full.jsonl` or `transcript.jsonl` | step line, in step order | `<id>` |
-| `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`$COPILOT_HOME/session-state` replaces both, read once at import) | JSON line | `<id>` |
-| `aider` | `~/.aider`; reads `.aider.chat.history.md` | markdown construct, spans lines | none |
-| `opencode` | `~/.local/share/opencode` (`$XDG_DATA_HOME/opencode` prepended, `$OPENCODE_DB` overrides, read per call); reads `opencode.db` | row | none |
-| `vscode` | `workspaceStorage` and `globalStorage` of Code, Code - Insiders, Cursor, and Windsurf on macOS, Linux, and Windows; reads `chatSessions/*.json` and `*.jsonl` | session header, then one request | file stem |
+| `antigravity_cli` | `~/.gemini/antigravity-cli`. Reads `brain/<id>/.system_generated/logs/transcript_full.jsonl` or `transcript.jsonl` | step line, in step order | `<id>` |
+| `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read once at import. Reads `<id>/events.jsonl` | JSON line | `<id>` |
+| `aider` | `~/.aider`. Reads `.aider.chat.history.md` | markdown construct, spans lines | none |
+| `opencode` | `~/.local/share/opencode` (`$XDG_DATA_HOME/opencode` prepended, `$OPENCODE_DB` overrides, read per call). Reads `opencode.db` | row | none |
+| `vscode` | `workspaceStorage` and `globalStorage` of Code, Code - Insiders, Cursor, and Windsurf on macOS, Linux, and Windows. Reads `chatSessions/*.json` and `*.jsonl` | session header, then one request | file stem |
