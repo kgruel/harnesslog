@@ -447,6 +447,17 @@ class TestDecoding:
         for reason in ("patch:before-root", "patch:kind-42", "patch:path-missing", "patch:no-path"):
             assert reasons[(Disposition.UNKNOWN, reason)] == 1, reason
 
+    @pytest.mark.xfail(strict=True, raises=TypeError, reason="an unhashable patch kind escapes as TypeError")
+    @pytest.mark.parametrize("kind", [[], {}])
+    def test_an_unhashable_patch_kind_is_counted_as_an_unknown_kind(self, tmp_path, kind):
+        header = {"version": 3, "sessionId": "j", "creationDate": 1771376214522, "requests": []}
+        path = tmp_path / "j.jsonl"
+        path.write_text(json.dumps({"kind": 0, "v": header}) + "\n" + json.dumps({"kind": kind, "v": 1}) + "\n")
+        reason = f"patch:kind-{kind}"
+        for units in (list(vscode.read_strict(Source(kind="file", location=path))),
+                      vscode.read_lenient(Source(kind="file", location=path))):
+            assert [u.reason for u in units if isinstance(u, vscode.PatchUnit)] == [reason]
+
     def test_patch_replacement_truncation_and_delete_remove_superseded_facts(self, tmp_path):
         # VS Code ObjectMutationLog emits a Push with i to replace an array suffix.
         # A Push without v only truncates, and a Delete unsets an optional property.
