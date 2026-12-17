@@ -356,3 +356,25 @@ def test_a_new_conversation_field_takes_no_positional_slot() -> None:
         "external_id", "harness", "started_at", "prompts", "workspace_path", "branch", "ended_at", "attributes",
         "superseded_external_ids", "inherited_external_ids", "lineage",
     ]
+
+
+def test_a_named_attribute_is_spelled_only_where_it_is_defined() -> None:
+    """Each ``*_ATTRIBUTE`` constant of ``tree`` and ``records`` is the one spelling of its key: no other source
+    file writes the string, so a decoder that sets the attribute imports the name."""
+    import harnesslog.records as records_module
+    import harnesslog.tree as tree_module
+
+    names = {
+        value: module.__name__
+        for module in (tree_module, records_module)
+        for name, value in vars(module).items()
+        if name.endswith("_ATTRIBUTE")
+    }
+    assert tree_module.BACKGROUND_TASK_ID_ATTRIBUTE == "background_task_id"
+    spelled = {}
+    for path in sorted((ROOT / "src" / "harnesslog").rglob("*.py")):
+        module = ".".join(path.relative_to(ROOT / "src").with_suffix("").parts)
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Constant) and node.value in names and names[node.value] != module:
+                spelled.setdefault(node.value, []).append(f"{module}:{node.lineno}")
+    assert spelled == {}
