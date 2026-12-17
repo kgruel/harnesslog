@@ -444,6 +444,8 @@ Tuple in this order: `claude_code`, `codex_cli`, `pi_agent`, `antigravity_cli`, 
 
 Side input `meta`: `<stem>.meta.json`, which only a sub-agent's log has.
 
+Conversation attribute `title` is the last `ai-title`, which Claude Code generates. `custom_title` is the last `custom-title`, the name the person gave the session. Each keeps its own key, so a later `ai-title` does not replace a custom title.
+
 ### `harnesslog.decoders.codex_cli.HARNESS`
 
 ### `harnesslog.decoders.pi_agent.HARNESS`

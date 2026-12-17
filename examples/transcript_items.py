@@ -9,8 +9,10 @@ This example does that job with the library doing the reading:
 - :class:`~harnesslog.Follower` tails the log and hands over ``(At, Record, Line)``;
 - the session key (``sid``, and ``parent`` for a sub-agent) comes from the path;
 - the sub-agent's ``meta.json`` is a side input the follower reads and watches;
-- what the decoder does not keep is read from the raw line: a ``custom-title``,
-  and the ``isSidechain`` and ``isCompactSummary`` flags the items filter on;
+- the title is the name the person gave the session (``custom_title``), else
+  the generated one (``title``);
+- what the decoder does not keep is read from the raw line: the
+  ``isSidechain`` and ``isCompactSummary`` flags the items filter on;
 - tool names stay the log's own; text goes through ``CREDENTIAL``.
 
 It is a sketch, not a finished viewer. What a viewer would still carry, because
@@ -68,7 +70,7 @@ class Transcript:
 
     def _clear(self) -> None:
         self.items: list[dict] = []
-        self.title: str | None = None
+        self._titles: dict[str, str] = {}
         self._calls: dict[str, dict] = {}
         self._events: dict[int | None, int] = {}
         self._flags: tuple[int, set[str]] = (-1, set())
@@ -81,6 +83,11 @@ class Transcript:
         for at, rec, line in records:
             self._ingest(at, rec, line)
         return bool(records) or reset
+
+    @property
+    def title(self) -> str | None:
+        """The name the person gave the session, else the generated one."""
+        return self._titles.get("custom_title") or self._titles.get("title")
 
     def session(self) -> dict:
         out: dict[str, Any] = {"agent": AGENT, "sid": self.sid, "title": self.title}
@@ -142,15 +149,8 @@ class Transcript:
             if item is not None:
                 item["status"] = rec.status
                 item["result"] = redact(json.dumps(rec.result, ensure_ascii=False))
-        elif isinstance(rec, Meta) and rec.attributes.get("title"):
-            self.title = rec.attributes["title"]
-        elif line is not None:
-            try:
-                raw = json.loads(line.data)
-            except ValueError:
-                return
-            if isinstance(raw, dict) and raw.get("type") == "custom-title" and raw.get("customTitle"):
-                self.title = str(raw["customTitle"])
+        elif isinstance(rec, Meta):
+            self._titles |= {k: v for k, v in rec.attributes.items() if k in ("title", "custom_title")}
 
 
 def main(argv: list[str]) -> int:

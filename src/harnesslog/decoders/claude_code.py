@@ -327,6 +327,7 @@ class ClaudeDecoder:
     | `system/compact_boundary` | Ignored | Marks where compaction happened; the summary that follows is its own user record. |
     | `system/bridge_status` | Ignored | Remote-control banner. |
     | `ai-title` | Meta (`title`) | Re-emitted per turn; the last one wins. |
+    | `custom-title` | Meta (`custom_title`) | The name the person gave the session; the last one wins. Its own attribute, so a later `ai-title` does not replace it. |
     | `fork-context-ref` | LineageRec (fork) | The only explicit pointer from a fork to its parent session and the record it forked at. |
     | `attachment` | Ignored (`attachment:<subtype>`) | Context the harness showed the model (reminders, listings, hook output, file snapshots), not a turn. 45 subtypes. One is a known omission, below. |
     | `attachment`, a human `queued_command` | Ignored (`attachment:queued_command:human-prompt`) | A message the user typed while a turn ran: delivered to the model inside the turn, and recorded only here (29 in the corpus, none repeated as a user record). Not stored today, as before the port; named apart so the ledger counts it rather than hiding it among the harness's own context. Storing it would add a prompt in mid-turn, which is its own change. |
@@ -390,6 +391,11 @@ class ClaudeDecoder:
             if not title:
                 return [Ignored(reason="ai-title:empty")]
             return [Meta(attributes={"title": str(title)})]
+        if kind == "custom-title":
+            title = unit.get("customTitle")
+            if not title:
+                return [Ignored(reason="custom-title:empty")]
+            return [Meta(attributes={"custom_title": str(title)})]
         if kind == "fork-context-ref":
             parent = unit.get("parentSessionId")
             if not parent:

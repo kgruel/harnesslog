@@ -86,6 +86,9 @@
 
 ### Added
 
+- Claude Code decodes a `custom-title` line to the conversation attribute
+  `custom_title`, apart from the `ai-title` in `title`. The line was counted
+  as `Unknown`. An empty one is `Ignored` (`custom-title:empty`).
 - `harnesslog.tree.BACKGROUND_TASK_ID_ATTRIBUTE`, the `"background_task_id"`
   tool-call attribute Claude Code and Antigravity set. A test keeps each
   `*_ATTRIBUTE` key spelled only in the module that defines it.
