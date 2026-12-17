@@ -139,7 +139,7 @@ def test_version_pinning(name):
 
 
 def test_the_package_version_is_the_project_version():
-    """publish.yml checks both against the tag; this keeps them equal between releases."""
+    """publish.yml checks pyproject.toml's version against the tag; this keeps ``__version__`` equal to it."""
     import tomllib
 
     import harnesslog

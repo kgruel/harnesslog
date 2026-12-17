@@ -102,11 +102,3 @@ Each item names the event that revives it.
 | NON-8 | Paged or remote sources, async I/O | The caller's capture layer |
 | NON-9 | Titles, summaries, meters, pricing | The application |
 | NON-10 | `tests/test_purity.py` as a purity ratchet for a consumer's code | A general architecture-ratchet tool |
-
-## Release hygiene
-
-- CI and `./dev check` differ. CI runs Python 3.12 to 3.14, `ruff check .` without
-  `--fix`, and `ty check`. `./dev check` runs 3.12, `ruff check --fix`, and
-  `ty check --error-on-warning`. Only `./dev check` runs `spock` specs. Undecided:
-  whether CI runs specs. Dropping `--fix` locally and adding `--error-on-warning`
-  to CI closes the other gaps.

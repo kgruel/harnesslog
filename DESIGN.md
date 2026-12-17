@@ -343,10 +343,10 @@ policy belongs to the application (NON-5).
 
 ```bash
 ./dev setup     # uv sync
-./dev lint      # ty + ruff
+./dev lint      # ty + ruff --fix
 ./dev test      # pytest, including Hypothesis suites
 ./dev spec      # Follower protocol specs in specs/ (needs spock)
-./dev check     # lint + test, plus specs when spock is installed
+./dev check     # lint without edits + test + specs; CI runs it on each Python
 ./dev parity    # against the adapters the decoders were lifted from
 ```
 

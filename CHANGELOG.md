@@ -31,8 +31,13 @@
   `Harness.version`, and a version never goes down. CI fetches full history for
   it (NOW-5).
 - `publish.yml` fails unless the ref is the tag `v` plus `project.version` (not
-  a branch of that name) and `__version__` equals it; with `skip-existing` a
-  mismatched tag used to report success without uploading.
+  a branch of that name), before anything is tested, built or uploaded; with
+  `skip-existing` a mismatched tag used to report success without uploading.
+  `tests/test_invariants.py` keeps `__version__` equal to `project.version`.
+- CI runs `./dev check` on Python 3.12, 3.13 and 3.14, and nothing else, so CI
+  and a local check agree. `./dev check` no longer runs `ruff --fix`, and runs
+  the `specs/` models with `spock`, which CI installs. Without `spock` locally
+  it prints `specs: skipped, spock not installed`.
 - Corrected source comments: `cache_key` equality leaves `lines["held"]` out,
   and `Assembly.key` is None when the path names no one session (NOW-8).
 - Added `docs/guide.md` (runnable how-to samples), `docs/api.md` (`__all__`

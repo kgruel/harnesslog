@@ -7,11 +7,28 @@ on:
   workflow_dispatch:
 
 jobs:
+  # skip-existing below would turn a tag pushed without a version bump into a green run that uploads
+  # nothing, and workflow_dispatch can start from any branch or tag. Only the tag v<project.version>
+  # passes, so nothing else is tested, built or uploaded.
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag names the project version
+        run: |
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "${GITHUB_REF:-}" != "refs/tags/v${version}" ]; then
+            echo "::error::ref '${GITHUB_REF:-}' is not refs/tags/v${version}, the tag for the version in pyproject.toml"
+            exit 1
+          fi
+
   ci:
+    needs: guard
     uses: ./.github/workflows/ci.yml
 
   publish:
-    needs: ci
+    needs: [guard, ci]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -24,35 +41,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
-
-      - name: Install Python 3.12
-        run: uv python install 3.12
-
-      # With skip-existing, a tag pushed without a version bump would build the
-      # old version, skip the upload and report success. Fail instead. The full
-      # ref, not ref_name: workflow_dispatch can run on a branch named like the tag.
-      - name: Check the tag names the project version
-        env:
-          REF: ${{ github.ref }}
-        run: |
-          uv run --no-project --python 3.12 python - <<'PY'
-          import os
-          import re
-          import sys
-          import tomllib
-          from pathlib import Path
-
-          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
-          init = re.search(r'^__version__ = "([^"]+)"$', Path("src/harnesslog/__init__.py").read_text(), re.M)
-          errors = []
-          if os.environ["REF"] != f"refs/tags/v{version}":
-              errors.append(f"ref {os.environ['REF']!r} is not the tag v{version} (pyproject.toml)")
-          if init is None or init.group(1) != version:
-              errors.append(f"harnesslog.__version__ is not {version!r} (pyproject.toml)")
-          for error in errors:
-              print(f"::error::{error}")
-          sys.exit(1 if errors else 0)
-          PY
+          python-version: "3.12"
 
       - name: Build distributions
         run: uv build
