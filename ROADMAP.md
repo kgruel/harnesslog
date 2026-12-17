@@ -65,8 +65,7 @@ decoded output or tree shape, because a caller that caches decoded trees rebuild
   Undecided: apply WAL frames in the reader, or keep the path-reading exception.
 - **NEXT-3.** Add `at: At | None = None` to `Prompt`, `Response`, and `ToolCall`:
   the record that created the node. A field, not a side map. Bumps `IR_VERSION`
-  to 2 and changes every key once. Sweep the "fields are unchanged" claim in
-  `tree.py`.
+  to 2 and changes every key once.
 - **NEXT-4.** Add `stated_key` to `__all__` and `docs/api.md`. A caller that needs
   the key today re-implements the parse.
 - **NEXT-5.** Put `facts["workspace"]` on VS Code (from NEXT-1's role) and Aider,
