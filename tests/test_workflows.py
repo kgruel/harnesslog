@@ -133,7 +133,7 @@ def test_nothing_is_tested_built_or_uploaded_before_the_guard_passes() -> None:
     assert re.search(r"^    needs: guard$", jobs["ci"], re.M)
     assert re.search(r"^    uses: \./\.github/workflows/ci\.yml$", jobs["ci"], re.M)
     assert re.search(r"^    needs: \[guard, ci\]$", jobs["publish"], re.M)
-    assert not re.search(r"^    (?:if|continue-on-error):", jobs["guard"] + jobs["publish"], re.M)
+    assert not re.search(r"^    (?:if|continue-on-error):", "".join(jobs.values()), re.M)
 
 
 def test_the_guard_step_is_a_name_and_a_script_and_nothing_else() -> None:
@@ -144,10 +144,11 @@ def test_the_guard_step_is_a_name_and_a_script_and_nothing_else() -> None:
 
 def test_publish_builds_checks_and_uploads_with_skip_existing() -> None:
     steps = _steps(_jobs("publish.yml")["publish"])
-    labels = [_label(step) for step in steps]
-    assert labels[-3:] == ["Build distributions", "Verify distributions", "Publish to PyPI"]
-    assert steps[-1]["uses"] == "pypa/gh-action-pypi-publish@release/v1"
-    assert "skip-existing: true" in steps[-1]["with"]
+    assert steps[-3:] == [
+        {"name": "Build distributions", "run": "uv build"},
+        {"name": "Verify distributions", "run": "uvx twine check --strict dist/*"},
+        {"name": "Publish to PyPI", "uses": "pypa/gh-action-pypi-publish@release/v1", "with": "\nskip-existing: true"},
+    ]
 
 
 # --- ci.yml ----------------------------------------------------------------------------------------
@@ -174,7 +175,9 @@ def test_ci_tests_every_python_the_package_claims() -> None:
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     claimed = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', pyproject)
     assert [v.strip().strip('"') for v in matrix.split(",")] == claimed
-    assert "python-version: ${{ matrix.python-version }}" in text, "setup-uv sets UV_PYTHON per cell"
+    (setup,) = [step for step in _ci_steps() if step.get("uses") == "astral-sh/setup-uv@v7"]
+    sets_python = r"^python-version: \$\{\{ matrix\.python-version \}\}(?:\s|$)"
+    assert re.search(sets_python, setup.get("with", "").strip(), re.M), "setup-uv sets UV_PYTHON per cell"
 
 
 def test_ci_fetches_the_tags_the_changelog_test_compares() -> None:
