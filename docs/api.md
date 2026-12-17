@@ -337,7 +337,7 @@ The assembled tree. Mutable dataclasses except `SessionModelUsage` and `Lineage`
 
 ### `harnesslog.tree.Conversation`
 
-`Conversation(external_id, harness: HarnessInfo, started_at: str, prompts=[], workspace_path=None, branch=None, ended_at=None, attributes={}, superseded_external_ids=(), inherited_external_ids=(), lineage=(), *, preamble=[], session_usage=[])`. `preamble` and `session_usage` are keyword-only fields, so they come last. `preamble` holds responses that arrived before any prompt.
+`Conversation(external_id, harness: HarnessInfo, started_at: str, prompts=[], workspace_path=None, branch=None, ended_at=None, attributes={}, superseded_external_ids=(), inherited_external_ids=(), lineage=(), *, preamble=[], session_usage=[])`. `preamble` and `session_usage` are keyword-only and declared last, so `dataclasses.fields`, `astuple` and `repr` follow the signature's order. `preamble` holds responses that arrived before any prompt.
 
 `superseded_external_ids` are ids the conversation was stored under before its decoder re-keyed it. Adopt a stored row under one only when the row holds this conversation's transcript; the id alone claims nothing.
 

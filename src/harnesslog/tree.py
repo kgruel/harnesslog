@@ -4,7 +4,7 @@ Pure data objects, decoupled from any storage. The harness metadata record is
 ``HarnessInfo``, because ``harnesslog.Harness`` names the decoder descriptor.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 
 
 @dataclass
@@ -145,8 +145,6 @@ class Conversation:
     harness: HarnessInfo
     started_at: str
     prompts: list[Prompt] = field(default_factory=list)
-    preamble: list[Response] = field(default_factory=list, kw_only=True)
-    session_usage: list[SessionModelUsage] = field(default_factory=list, kw_only=True)
     workspace_path: str | None = None
     branch: str | None = None
     ended_at: str | None = None
@@ -154,6 +152,9 @@ class Conversation:
     superseded_external_ids: tuple[str, ...] = ()
     inherited_external_ids: tuple[str, ...] = ()
     lineage: tuple[Lineage, ...] = ()
+    _: KW_ONLY
+    preamble: list[Response] = field(default_factory=list)
+    session_usage: list[SessionModelUsage] = field(default_factory=list)
 
     @property
     def turn_count(self) -> int:

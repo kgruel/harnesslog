@@ -65,6 +65,13 @@
 - Moved the 0.1.0 entry to its own section, dated by its tag, and added `Cursor`,
   `from_end` and `deleted` to it.
 
+### Changed
+
+- **Breaking:** `Conversation` declares `preamble` and `session_usage` last,
+  after `lineage`, so `dataclasses.fields`, `astuple`, `asdict` and `repr`
+  follow the constructor's order. Migration: code that reads `Conversation`
+  fields by position finds the two keyword-only fields at the end.
+
 ### Added
 
 - `harnesslog.tree.BACKGROUND_TASK_ID_ATTRIBUTE`, the `"background_task_id"`
