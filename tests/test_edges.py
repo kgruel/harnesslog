@@ -349,13 +349,16 @@ def test_opencode_wal_change_paths_and_vscode_lenient_reader(tmp_path: Path, gol
 
 
 def test_a_new_conversation_field_takes_no_positional_slot() -> None:
-    """Callers construct ``Conversation`` positionally through ``prompts``; a field added later is keyword-only."""
+    """Callers construct ``Conversation`` positionally through ``prompts``; a field added later is keyword-only,
+    and declared after the positional ones, so field order is signature order."""
     from harnesslog.tree import Conversation
 
-    assert [f.name for f in dataclasses.fields(Conversation) if not f.kw_only] == [
+    fields = dataclasses.fields(Conversation)
+    assert [f.name for f in fields if not f.kw_only] == [
         "external_id", "harness", "started_at", "prompts", "workspace_path", "branch", "ended_at", "attributes",
         "superseded_external_ids", "inherited_external_ids", "lineage",
     ]
+    assert [f.kw_only for f in fields] == sorted(f.kw_only for f in fields)
 
 
 def test_a_named_attribute_is_spelled_only_where_it_is_defined() -> None:
