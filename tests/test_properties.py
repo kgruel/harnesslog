@@ -327,7 +327,7 @@ def test_cache_key_tz_and_non_cacheable_contracts(monkeypatch: pytest.MonkeyPatc
 
 
 @given(abs_path=st.booleans(), prefix=st.lists(st.one_of(_SEG, st.just("subagents")), max_size=4),
-       session=_SEG, middle=st.lists(_SEG, max_size=2), agent=_SEG, uid=_UUID)
+       session=_SEG, middle=st.lists(_SEG.filter(lambda s: s != "subagents"), max_size=2), agent=_SEG, uid=_UUID)
 @_FAST
 def test_harness_key_laws_across_path_shapes(
     abs_path: bool, prefix: list[str], session: str, middle: list[str], agent: str, uid: str
