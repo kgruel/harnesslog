@@ -29,12 +29,10 @@ from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 NAME = "pi_agent"
 DEFAULT_LOCATIONS = ["~/.pi/agent/sessions"]
 
-# Harness metadata
 HARNESS_SOURCE = "multi"
 HARNESS_LOG_FORMAT = "jsonl"
 HARNESS_DISPLAY_NAME = "Pi Coding Agent"
 
-# Pi's built-in tool definitions. Extension tools keep their original names.
 TOOL_ALIASES: dict[str, str] = {
     "bash": "shell.execute",
     "powershell": "shell.execute",
@@ -46,16 +44,9 @@ TOOL_ALIASES: dict[str, str] = {
     "ls": "file.glob",
 }
 
-# The codex route serves OpenAI's models and the gemini CLI route serves Google's, so they
-# take the provider names the codex_cli and antigravity_cli decoders store. Any other provider
-# (github-copilot, ollama, omlx) keeps its own name.
 _PROVIDERS = {"openai-codex": "openai", "google-gemini-cli": "google"}
 
-# Record types with no conversation content, skipped by name. The decoder's
-# docstring says why, and tests/lifted/test_pi_agent_decoding.py keeps that
-# table and these sets equal.
 _IGNORED_TYPES = frozenset({"thinking_level_change", "compaction", "context_edit"})
-# Message roles with no conversation content, skipped by name.
 _IGNORED_ROLES = frozenset({"system", "bashExecution"})
 
 
@@ -64,7 +55,6 @@ def discover(locations=None) -> Iterator[Path]:
     yield from discover_files(locations, DEFAULT_LOCATIONS, ["**/*.jsonl"])
 
 
-# A session file is named <timestamp>_<session id>.jsonl.
 _SESSION_FILE = re.compile(r".*_([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 
 
@@ -89,7 +79,6 @@ def can_handle(path: Path) -> bool:
         loc_expanded = str(Path(loc).expanduser())
         if loc_expanded in path_str:
             return True
-    # Accept paths with .pi/agent/sessions component (for tests/mock paths)
     if ".pi" in path.parts:
         parent_parts = path.parts
         for i, part in enumerate(parent_parts):
@@ -142,9 +131,7 @@ class PiDecoder:
 
     def __init__(self, bundle: Bundle):
         self._session_id: str | None = None
-        # (provider, model) as the latest assistant message states them: the
-        # response a cache-warm usage record would sum onto.
-        self._latest: tuple[str | None, str | None] | None = None
+        self._cache_warm_target: tuple[str | None, str | None] | None = None
 
     def decode(self, unit: dict) -> list[Record]:
         kind = unit.get("type")
@@ -179,7 +166,7 @@ class PiDecoder:
         if role == "user":
             return [PromptRec(at=at, content=[_block(b) for b in _blocks(msg.get("content"))])]
         if role == "assistant":
-            self._latest = (msg.get("provider"), msg.get("model"))
+            self._cache_warm_target = (msg.get("provider"), msg.get("model"))
             return _assistant(msg, at)
         if role == "toolResult":
             return _tool_result(msg, at)
@@ -194,12 +181,8 @@ class PiDecoder:
         usage, details = _usage(unit.get("usage"))
         if usage is None:
             return [*_time(at), Unknown(reason="usage:no-usage")]
-        # Attribution is checked, not assumed: the record names the model its
-        # tokens were spent on, and the assembler can only sum it onto the latest
-        # response. A mismatch (a model switch) is named and kept out of the
-        # wrong model's totals.
         named = (unit.get("provider"), unit.get("model"))
-        if None in named or named != self._latest:
+        if None in named or named != self._cache_warm_target:
             return [*_time(at), Ignored(reason="usage:cache_warm:unattributed")]
         return [UsageRec(at=at, usage=usage, usage_details=details)]
 
@@ -219,7 +202,6 @@ def _assistant(msg: dict, at: str | None) -> list[Record]:
             name = block.get("name", "unknown")
             arguments = parse_json_args(block.get("arguments", {}))
             content.append(ContentBlock(block_type="tool_use", content={"id": block.get("id"), "name": name, "input": arguments}))
-            # The call takes the response's place: it has no parent_key, so it attaches to this response.
             calls.append(ToolCallRec(at=at, name=name, input=arguments, call_id=block.get("id") or None))
         elif isinstance(block, dict) and block.get("type") == "thinking":
             content.append(ContentBlock(block_type="thinking", content={"text": block.get("thinking", "")}))
@@ -242,7 +224,7 @@ def _tool_result(msg: dict, at: str | None) -> list[Record]:
     if not isinstance(call_id, str) or not call_id:
         return [*_time(at), Unknown(reason="toolResult:no-toolCallId")]
     texts: list[str] = []
-    extra: list = []  # non-text content, binary-filtered, kept under "content"
+    extra: list = []
     for block in _blocks(msg.get("content")):
         if isinstance(block, dict) and block.get("type") == "text":
             if text := block.get("text"):

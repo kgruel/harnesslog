@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # DESC: Run ty type checker + ruff linter (with autofix)
-# Usage: ./dev lint
 source "$(dirname "$0")/lib/dev.sh"
 
 main() {

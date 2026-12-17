@@ -23,7 +23,6 @@ from hypothesis import strategies as st
 
 from harnesslog.decoders import HARNESSES, copilot_cli
 
-#: Per harness: paths relative to each of its default roots, one per layout its ``discover`` finds.
 LAYOUTS: dict[str, tuple[str, ...]] = {
     "aider": ("proj/.aider.chat.history.md",),
     "antigravity_cli": (
@@ -61,7 +60,7 @@ def _copilot_home(value: str | None) -> Iterator[None]:
             os.environ.pop("COPILOT_HOME", None)
         else:
             os.environ["COPILOT_HOME"] = home
-        importlib.reload(copilot_cli)  # its can_handle reads the reloaded DEFAULT_LOCATIONS
+        importlib.reload(copilot_cli)
 
     put(value)
     try:

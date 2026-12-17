@@ -20,7 +20,7 @@ import importlib
 import json
 
 import pytest
-from conftest import BY_NAME, GOLDEN_DIR, ROOT
+from conftest import BY_NAME, GOLDEN_ROOT
 
 # harness -> {raw tool name: why it stays raw}. Shrink-only.
 RAW_BY_DECISION: dict[str, dict[str, str]] = {
@@ -60,7 +60,7 @@ def _fixture_tool_names() -> dict[str, set[str]]:
             for v in x:
                 walk(v, harness)
 
-    for path in (ROOT / GOLDEN_DIR).glob("*/*/expected.json"):
+    for path in GOLDEN_ROOT.glob("*/*/expected.json"):
         walk(json.loads(path.read_text()), path.parent.parent.name)
     return names
 

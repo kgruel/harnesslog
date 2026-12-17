@@ -87,17 +87,10 @@ class Session:
     external_id: str
     started_at: str | None = None
     ended_at: str | None = None
-    # False when the source cannot say when a session ended (aider stamps only
-    # session starts): ended_at then stays None instead of being inferred from
-    # event times, which is what tells ingest to re-check the session whenever
-    # its source changes. Any Session stating False wins.
     infer_end: bool = True
     workspace_path: str | None = None
     branch: str | None = None
     attributes: dict[str, str] = field(default_factory=dict)
-    # Ids this conversation was stored under before its adapter re-keyed it,
-    # and ids it was stored under that another conversation also owns. Carried
-    # to the Conversation fields of the same names, where ingest reads them.
     superseded_external_ids: tuple[str, ...] = ()
     inherited_external_ids: tuple[str, ...] = ()
 

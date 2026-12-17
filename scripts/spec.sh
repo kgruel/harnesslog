@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # DESC: Run formal protocol model checks in specs/ (requires spock)
-# Usage: ./dev spec [spock args...]
 source "$(dirname "$0")/lib/dev.sh"
 
 main() {

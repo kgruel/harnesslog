@@ -27,8 +27,6 @@ class TestAiderAdapter:
 
     def test_parse_full(self):
         source = Source(kind="file", location=FIXTURES_DIR / ".aider.chat.history.md")
-        # Pinned because started_at resolves against the host zone; UTC is the
-        # zone in which the rendered value matches the header verbatim.
         with pinned_tz("UTC"):
             convos = list(adapt(aider).parse(source))
             assert [c.external_id for c in adapt(aider).parse(source)] == [
@@ -58,11 +56,10 @@ class TestAiderAdapter:
         one thing that stays green if aider stops calling it.
         """
         source = Source(kind="file", location=FIXTURES_DIR / ".aider.chat.history.md")
-        with pinned_tz("America/Chicago"):  # UTC-5 in July
+        with pinned_tz("America/Chicago"):
             conv = next(iter(adapt(aider).parse(source)))
 
         assert conv.started_at == "2025-07-15T19:32:01+00:00"
-        # Every timestamp the conversation carries moves with it.
         assert conv.prompts[0].timestamp == "2025-07-15T19:32:01+00:00"
         assert conv.prompts[0].responses[0].timestamp == "2025-07-15T19:32:01+00:00"
 
@@ -119,8 +116,6 @@ class TestAiderAdapter:
         assert conv.prompts[0].responses and any(b.block_type == "tool_output" for r in conv.prompts[0].responses for b in r.content)
 
 
-# --- The decoder and the assembled shape ---------------------------------------
-
 GOLDEN = FIXTURES_DIR / "adapters" / "aider"
 
 _ONE_SESSION = "# aider chat started at 2025-01-01 00:00:00\n\n#### first\n\nA.\n"
@@ -130,13 +125,12 @@ _THREE_SESSIONS = (
     "# aider chat started at 2025-01-03 00:00:00\n\n#### three\n\nC.\n"
 )
 
-# One sample per unit kind the decoder table names.
 _SAMPLE_UNITS = {
     "session": aider._Unit("session", stamp="2025-01-01 00:00:00"),
     "user": aider._Unit("user", text="q"),
     "assistant": aider._Unit("assistant", text="a"),
     "tool": aider._Unit("tool", text="Applied edit to x.py"),
-    "tokens": aider._Unit("tokens", text="Tokens: 1k sent, 2 received."),
+    "tokens": aider._TokensUnit(aider._TokenCounts(1000, 2, None)),
     "outside": aider._Unit("outside", text="banner"),
 }
 
@@ -214,7 +208,6 @@ class TestDecodedShape:
         absolute = adapt(aider).parse(Source(kind="file", location=path))[0]
         assert relative.external_id == absolute.external_id
         assert absolute.external_id == f"aider::{_digest(str(path.resolve()))}::2025-01-01 00:00:00"
-        # siftd's superseded candidates (ids under spellings its database recorded) stay in siftd.
 
 
     def test_a_source_stating_its_identity_path_is_keyed_by_it_verbatim(self):

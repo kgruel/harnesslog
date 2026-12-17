@@ -84,7 +84,7 @@ def _read_role(path: Path) -> bytes | dict[str, bytes] | None:
         files: dict[str, bytes] = {}
         try:
             entries = sorted(path.iterdir())
-        except OSError:  # removed since is_dir()
+        except OSError:
             return None
         for entry in entries:
             if entry.is_file():
@@ -248,7 +248,7 @@ class Follower:
 
     def _start(self) -> None:
         self._identity: tuple[int, int] | None = None
-        self._offset = 0  # bytes consumed through the last complete line
+        self._complete_lines_end = 0
         self._next_line = 1
         self._next_unit = 0
         self._prior_cursor: Cursor | None = None
@@ -279,7 +279,7 @@ class Follower:
         return Cursor(
             device=dev,
             inode=ino,
-            offset=self._offset,
+            offset=self._complete_lines_end,
             next_line=self._next_line,
             next_unit=self._next_unit,
         )
@@ -295,7 +295,7 @@ class Follower:
             if path.is_dir():
                 try:
                     sigs[role] = tuple((e.name, _signature(e)) for e in sorted(path.iterdir()) if e.is_file())
-                except OSError:  # removed since is_dir()
+                except OSError:
                     sigs[role] = None
             else:
                 sigs[role] = _signature(path)
@@ -317,7 +317,7 @@ class Follower:
     def poll(self) -> tuple[list[tuple[At, Record, Line | None]], bool]:
         """The records of newly completed lines, and whether earlier output was retracted."""
         reset = False
-        seen_offset = self._prior_cursor.offset if self._prior_cursor is not None else self._offset
+        seen_offset = self._prior_cursor.offset if self._prior_cursor is not None else self._complete_lines_end
         try:
             with open(self.path, "rb") as f:
                 st = os.fstat(f.fileno())
@@ -328,12 +328,12 @@ class Follower:
                     or st.st_size < seen_offset
                 )
                 if replaced or self._changed_beside():
-                    reset = seen_offset > 0  # before any line was read there is nothing to retract
+                    reset = seen_offset > 0
                     if replaced:
-                        self.since = 1  # the new file's line numbers are not the old file's
+                        self.since = 1
                     self._start()
                 self._prior_cursor = None
-                f.seek(self._offset)
+                f.seek(self._complete_lines_end)
                 data = f.read()
         except (FileNotFoundError, NotADirectoryError):
             if self._identity is not None:
@@ -342,10 +342,10 @@ class Follower:
         except OSError:
             return [], reset
         self._identity = identity
-        lines, _held = split_lines(data, first=self._next_line, offset=self._offset)
+        lines, _held = split_lines(data, first=self._next_line, offset=self._complete_lines_end)
         if not lines:
             return [], reset
-        self._offset += len(data) - len(_held)
+        self._complete_lines_end += len(data) - len(_held)
         self._next_line = lines[-1].n + 1
         chunk = Bundle(
             self.harness,

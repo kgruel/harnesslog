@@ -209,7 +209,7 @@ def _library(spec: dict, *, full: bool = False) -> dict:
         assembly = assemble(bundle)
         conversations = canon.canon(assembly.conversations)
         ledger = canon.ledger(assembly.ledger)
-    except Exception as e:  # noqa: BLE001 - an error is a result to compare
+    except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
     if full:
         return {"records": stream, "conversations": conversations, "ledger": ledger}
@@ -314,7 +314,7 @@ def test_every_source_decodes_as_siftd_decodes_it(scratch):
             else:
                 entry["disagree"].append({"path": spec["path"], "key": mine["key"], "external_ids": mine["external_ids"]})
 
-    if differing:  # judge each differing source in full, both sides
+    if differing:
         full = {row["id"]: row for row in _siftd({**job, "mode": "full", "sources": differing}, scratch)}
         for spec in differing:
             mine, siftd = _library(spec, full=True), full[spec["id"]]

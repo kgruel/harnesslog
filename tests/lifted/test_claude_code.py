@@ -83,9 +83,6 @@ class TestClaudeCodeAdapter:
         assert not claude_code.can_handle(Source(kind="file", location=Path("/home/.codex/sessions/s.jsonl")))
 
     def test_subagent_reads_meta_sidecar(self, tmp_path):
-        # The agent-<id>.meta.json sidecar beside a sub-agent transcript binds
-        # agentId -> {agentType, description}; the adapter captures both as
-        # conversation attributes (the child JSONL carries no type of its own).
         import json
 
         records = [
@@ -103,8 +100,6 @@ class TestClaudeCodeAdapter:
         assert conv.attributes["agent_description"] == "scout the repo"
 
     def test_subagent_without_sidecar_has_no_type(self, tmp_path):
-        # Historical sub-agents whose sidecar rotated off disk before ingest, or
-        # variants that never wrote one — degrade silently to no attribute.
         records = [
             {"type": "user", "sessionId": "root1", "agentId": "def", "cwd": "/ws",
              "timestamp": "T1", "uuid": "u1",
@@ -154,7 +149,7 @@ class TestClaudeCodeAdapter:
         current task-tracking, plan-mode, and messaging tools are mapped."""
         aliases = claude_code.TOOL_ALIASES
         assert aliases["Agent"] == "task.spawn"
-        assert aliases["Task"] == "task.spawn"  # historical logs still resolve
+        assert aliases["Task"] == "task.spawn"
         assert aliases["TaskCreate"] == "ui.todo"
         assert aliases["TaskUpdate"] == "ui.todo"
         assert aliases["ToolSearch"] == "tool.search"
@@ -181,8 +176,6 @@ class TestClaudeCodeAdapter:
         assert "background_task_id" not in tc.attributes
 
     def test_default_locations_prefer_config_dir(self):
-        # ~/.config/claude/projects is where modern installs write live logs;
-        # ordering matters because discovery iterates in list order.
         assert claude_code.DEFAULT_LOCATIONS == [
             "~/.config/claude/projects",
             "~/.claude/projects",
@@ -191,9 +184,6 @@ class TestClaudeCodeAdapter:
 
 
     def test_injected_user_records_reclassified(self, tmp_path):
-        # isMeta / non-user promptSource records keep their place in the
-        # conversation but their text moves off the "text" key so user-prompt
-        # FTS indexing (keyed on $.text) never sees injected content.
         records = [
             {"type": "user", "sessionId": "s", "cwd": "/w", "timestamp": "T1", "uuid": "u1",
              "isMeta": True,
@@ -230,7 +220,6 @@ class TestClaudeCodeAdapter:
         assert list(adapt(claude_code).parse(Source(kind="file", location=tmp_path / "empty.jsonl"))) == []
         assert not claude_code.can_handle(Source(kind="directory", location=FIXTURES_DIR))
         assert claude_code.can_handle(default_location_source(claude_code))
-        # Record with non-user/assistant type gets skipped (L167)
         records = [{"type": "user", "sessionId": "s", "cwd": "/w", "timestamp": "T1",
              "uuid": "u1", "message": {"role": "user", "content": "hi"}},
             {"type": "result", "sessionId": "s", "timestamp": "T2"},
@@ -240,9 +229,6 @@ class TestClaudeCodeAdapter:
         assert len(conv.prompts) == 1
 
     def test_tool_use_result_agent_spawn_attributes(self, tmp_path):
-        # Structured toolUseResult carries the real parent->child spawn
-        # linkage that the prose tool_result lacks. Both live shapes:
-        # teammate spawn (snake_case) and async Task spawn (camelCase).
         records = [
             {"type": "user", "sessionId": "s", "cwd": "/w", "timestamp": "T1", "uuid": "u1",
              "message": {"role": "user", "content": "spawn helpers"}},
@@ -304,7 +290,6 @@ class TestClaudeCodeAdapter:
         assert "interrupted" not in tc.attributes
 
     def test_tool_use_result_string_form_ignored(self, tmp_path):
-        # Error-prose toolUseResult (a bare string) carries nothing structured.
         records = [
             {"type": "user", "sessionId": "s", "cwd": "/w", "timestamp": "T1", "uuid": "u1",
              "message": {"role": "user", "content": "edit"}},
@@ -342,7 +327,6 @@ class TestClaudeCodeAdapter:
         assert attrs["cache_creation_ephemeral_5m_input_tokens"] == "100"
         assert attrs["cache_creation_ephemeral_1h_input_tokens"] == "44695"
         assert attrs["server_tool_use_web_search_requests"] == "2"
-        # zero-valued counters follow the existing falsy-skip convention
         assert "server_tool_use_web_fetch_requests" not in attrs
 
     def test_ai_title_last_occurrence_wins(self, tmp_path):
@@ -357,7 +341,6 @@ class TestClaudeCodeAdapter:
 
     def test_turn_duration_attaches_to_last_response(self, tmp_path):
         records = [
-            # turn_duration before any response is skipped, not crashed on
             {"type": "system", "subtype": "turn_duration", "durationMs": 9,
              "sessionId": "s", "timestamp": "T0", "uuid": "s0"},
             {"type": "user", "sessionId": "s", "cwd": "/w", "timestamp": "T1", "uuid": "u1",
@@ -368,7 +351,6 @@ class TestClaudeCodeAdapter:
              "message": {"role": "assistant", "model": "m", "content": "done"}},
             {"type": "system", "subtype": "turn_duration", "durationMs": 114244,
              "messageCount": 63, "sessionId": "s", "timestamp": "T4", "uuid": "s1"},
-            # other system subtypes stay dropped
             {"type": "system", "subtype": "local_command", "sessionId": "s",
              "timestamp": "T5", "uuid": "s2"},
         ]
@@ -416,7 +398,6 @@ class TestAssembledShape:
         assert conversation.prompts == [] and len(conversation.preamble) == 3
         assert [c.tool_name for c in _calls(conversation)] == ["Agent", "Bash"]
         assert all(c.status == "success" for c in _calls(conversation))
-        # It is also a sub-agent: containment is a second relation, kept beside the fork, not ignored.
         assert conversation.parent("subagent").parent == "claude_code::06194393-48f0-4e17-aee4-c6b228547a1c"
         assert (Disposition.IGNORED, "conversation already has a parent") not in assembly.ledger.reasons
 

@@ -43,16 +43,12 @@ from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 NAME = "opencode"
 DEFAULT_LOCATIONS = ["~/.local/share/opencode"]
 
-# Harness metadata
 HARNESS_SOURCE = "multi"
 HARNESS_LOG_FORMAT = "sqlite"
 HARNESS_DISPLAY_NAME = "OpenCode"
 
-# OpenCode v1 registered tool IDs (packages/opencode/src/tool). Third-party
-# tools keep their own names. ShellID.ToolID is "bash" across platforms.
 TOOL_ALIASES: dict[str, str] = {
     "bash": "shell.execute",
-    # OpenCode 2.x registered counterparts.
     "shell": "shell.execute",
     "patch": "file.edit",
     "subagent": "task.spawn",
@@ -71,12 +67,8 @@ TOOL_ALIASES: dict[str, str] = {
     "skill": "skill.invoke",
 }
 
-# Part types that carry no conversation content. Each is Ignored by name; the
-# docstring of OpencodeDecoder says why, and tests/lifted/test_opencode.py keeps
-# that table and this set equal.
 _IGNORED_PART_TYPES = frozenset({"step-start", "step-finish", "patch"})
 
-# SQLite stores integers in 64 bits; a count outside that range cannot be written.
 _SQLITE_INT_RANGE = range(-(2**63), 2**63)
 
 
@@ -105,8 +97,6 @@ def can_handle(path: Path) -> bool:
     """Return True if this harness can decode the database at ``path``."""
     if path.name == "opencode.db":
         return True
-    # A configured database can have any filename. Only claim other SQLite
-    # files when their schema identifies an OpenCode v1 or v2 projection.
     try:
         with closing(open_external_db(path)) as conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
@@ -147,15 +137,12 @@ def read_rows(bundle: Bundle) -> Iterator[dict]:
         conn.execute("BEGIN")  # Read one consistent projection, including uncheckpointed WAL rows.
         yield from _rows(conn, path)
     except sqlite3.Error as e:
-        # Not a database, or a WAL-mode one whose -shm cannot be created beside it (NOW-2).
         raise AdapterParseError(f"OpenCode source {path} could not be read as SQLite: {e}") from e
     finally:
         conn.close()
 
 
 def _rows(conn: sqlite3.Connection, path: Path) -> Iterator[dict]:
-    # ``parent_id`` is read only where the schema has it: databases from before
-    # the child-session column existed still parse.
     session_columns = {row[1] for row in conn.execute("PRAGMA table_info(session)")}
     current = bool(conn.execute("PRAGMA table_info(session_v2)").fetchone())
     if current:
@@ -204,8 +191,6 @@ def _rows(conn: sqlite3.Connection, path: Path) -> Iterator[dict]:
             }
             for part in rows:
                 yield {"table": "part", "row": dict(part)}
-        # Parts whose message is not in this session are read too, so the decoder
-        # counts them as Unknown rather than the reader dropping them.
         for message_id, rows in parts.items():
             if message_id not in placed:
                 for part in rows:
@@ -384,8 +369,6 @@ class OpencodeDecoder:
 
     def __init__(self) -> None:
         self._session: str | None = None
-        # message id -> "user" or "assistant" for the current session; None when
-        # the message did not decode, so its parts are Unknown rather than guessed.
         self._roles: dict[str, str | None] = {}
 
     def decode(self, unit: dict) -> list[Record]:
@@ -401,8 +384,6 @@ class OpencodeDecoder:
         if table == "v2_part":
             return self._v2_part(unit)
         return [Unknown(reason=f"table:{table}")]
-
-    # -- session --
 
     def _session_row(self, unit: dict) -> list[Record]:
         row = unit["row"]
@@ -431,8 +412,6 @@ class OpencodeDecoder:
         if fork := _str_or_none(row.get("fork_session_id")):
             records.append(LineageRec(at=None, kind="fork", parent=f"{NAME}::{fork}"))
         return records
-
-    # -- message --
 
     def _message(self, unit: dict) -> list[Record]:
         row = unit["row"]
@@ -504,13 +483,10 @@ class OpencodeDecoder:
             if not isinstance(state, dict):
                 return [Unknown(reason="part:tool:state")]
             time = data.get("time")
-            # Content is a list of typed result blocks on both successful and failed calls.
             normalized = {**state, "output": state.get("content") or state.get("error"),
                           "time": {"end": time.get("completed") if isinstance(time, dict) else None}}
             return _tool(key, "assistant", at, {"callID": data.get("id"), "tool": data.get("name"), "state": normalized})
         return [Unknown(reason=f"v2:part:{kind}")]
-
-    # -- part --
 
     def _part(self, unit: dict) -> list[Record]:
         row = unit["row"]
@@ -523,8 +499,6 @@ class OpencodeDecoder:
         data = _json_object(row.get("data"))
         if data is None:
             return [Unknown(reason="part:data")]
-        # Only a string names a part type. Anything else (a list, an object) is
-        # unrecognized, and must not reach the set membership test below.
         kind = data.get("type")
         if not isinstance(kind, str):
             return [Unknown(reason="part:no-type")]
@@ -618,8 +592,6 @@ def _tokens(raw, *, separate_reasoning: bool = False) -> tuple[Usage | None, dic
         if subtotal is not None and total == subtotal + reasoning:
             output += reasoning
         elif subtotal is None or total != subtotal:
-            # Keep the reported output and its reasoning breakdown. The source
-            # does not establish whether adding reasoning would count it twice.
             bad.append("message:tokens.reasoning-ambiguous")
     return Usage(input_tokens=inputs, output_tokens=output), details, bad
 
@@ -661,8 +633,6 @@ def _tool(message_id: str, role: str, at: str | None, data: dict) -> list[Record
     elif status == "error":
         result_status, final = "error", True
     elif output:
-        # A call still running that has printed something: an interim result,
-        # which updates the call and leaves it open.
         result_status, final = "pending", False
     else:
         return records

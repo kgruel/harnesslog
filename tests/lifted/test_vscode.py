@@ -30,7 +30,6 @@ JSONL_EMPTY_WINDOW = GOLDEN / "jsonl_empty_window" / "input.jsonl"
 JSONL_WHOLE_REQUEST = GOLDEN / "jsonl_whole_request" / "input.jsonl"
 JSONL_USAGE = GOLDEN / "jsonl_usage" / "input.jsonl"
 
-# Real tool calls in jsonl_tool_calls: 15 emissions, 8 distinct toolCallIds.
 REAL_TOOL_NAMES = {
     "copilot_readFile", "copilot_findTextInFiles", "configure_python_environment", "run_in_terminal",
 }
@@ -87,8 +86,6 @@ def _session_json(tmp_path, requests, *, creation=1771376214522, name="s.json") 
     return path
 
 
-# One example per row of the decoder's table. The test below checks each row's
-# "Becomes" text against what its example decodes to.
 EXAMPLES = {
     "session": vscode.SessionUnit(session={"sessionId": "s", "creationDate": 1771376214522}),
     "request": vscode.RequestUnit(request=_request()),
@@ -129,7 +126,6 @@ class TestVscode:
         assert conv.started_at and conv.ended_at and len(conv.prompts) == 2
         assert conv.prompts[0].responses[0].model
         assert "user prompt" in conv.prompts[0].content[0].content["text"]
-        # Answer prose is kindless; each part is one text block, none dropped.
         assert len(_text_blocks(conv)) == 24
         assert all(b.content["text"] for b in _text_blocks(conv))
 
@@ -137,7 +133,6 @@ class TestVscode:
         conv = list(adapt(vscode).parse(_session_file(tmp_path, JSONL_CASE, "s.jsonl")))[0]
         calls = _tool_calls(conv)
         assert {tc.tool_name for tc in calls} == REAL_TOOL_NAMES
-        # Every real call has some recoverable input; run_in_terminal's invocation text is empty.
         assert all(tc.input for tc in calls)
         terminal = next(tc for tc in calls if tc.tool_name == "run_in_terminal")
         assert terminal.input["command"].startswith("pytest -q tests/test_adapters.py")
@@ -147,8 +142,6 @@ class TestVscode:
         assert search.status == "success" and isinstance(search.result["resultDetails"], list)
 
     def test_each_tool_call_id_is_one_tool_call(self, tmp_path):
-        # VS Code re-emits an invocation as it progresses; storage keys tool calls on
-        # (conversation, external_id), so a duplicate id would fail the whole file.
         conv = list(adapt(vscode).parse(_session_file(tmp_path, JSONL_CASE, "s.jsonl")))[0]
         ids = [tc.external_id for tc in _tool_calls(conv)]
         assert len(ids) == 8 and len(set(ids)) == 8
@@ -184,17 +177,14 @@ class TestVscode:
         vscode._append_at_path(obj2, ["requests"], [{"id": "r1"}])
         vscode._set_at_path(obj2, ["requests", 99, "result"], "v")
         assert len(obj2["requests"]) == 1
-        # Traversal guards: dict missing key, non-traversable, valid list index set
         vscode._set_at_path({"a": None}, ["a", "b"], "v")
         vscode._set_at_path({"a": "str"}, ["a", "b", "c"], "v")
         lst = [1, 2, 3]
         vscode._set_at_path(lst, [1], 99)
         assert lst[1] == 99
-        # _append_at_path guards: missing key, non-traversable, out-of-range list
         vscode._append_at_path({"a": None}, ["a", "b"], [1])
         vscode._append_at_path({"a": "str"}, ["a", "b"], [1])
         vscode._append_at_path([[]], [5], [1])
-        # Empty path guards
         obj3 = {"x": 1}
         vscode._set_at_path(obj3, [], "v")
         assert obj3 == {"x": 1}, "empty path should be a no-op"
@@ -215,7 +205,6 @@ class TestVscode:
                "modelId": "m", "response": [{"value": "ok"}], "responseId": "r1"}
         (cs2 / "s.json").write_text(json.dumps({**empty, "sessionId": "s", "requests": [req]}))
         assert list(adapt(vscode).parse(S(kind="file", location=cs2 / "s.json")))
-        # workspace.json with plain path (no file://) and empty folder
         (cs2.parent / "workspace.json").write_text(json.dumps({"folder": "/plain"}))
         assert list(adapt(vscode).parse(S(kind="file", location=cs2 / "s.json")))[0].workspace_path == "/plain"
         (cs2.parent / "workspace.json").write_text(json.dumps({"folder": ""}))
@@ -223,9 +212,6 @@ class TestVscode:
 
 
     def test_real_empty_window_session(self, tmp_path):
-        # Sessions without a workspace live directly under
-        # globalStorage/emptyWindowChatSessions/ -- no surrounding hash dir
-        # or workspace.json, so workspace_path must resolve to None.
         gs = tmp_path / "globalStorage" / "emptyWindowChatSessions"
         gs.mkdir(parents=True)
         shutil.copy(JSON_CASE, gs / "ew.json")
@@ -237,8 +223,6 @@ class TestVscode:
         assert conv_json.harness.name == "vscode" and len(conv_json.prompts) == 2
         assert len(conv_jsonl.prompts) == 1 and _text_blocks(conv_jsonl)
 
-        # discover() should pick up empty-window files when the parent
-        # (analogue of .../User/globalStorage) is passed as a location.
         sources = list(vscode.discover(locations=[str(tmp_path / "globalStorage")]))
         assert {Path(s.location).name for s in sources} == {"ew.json", "ew.jsonl"}
 
@@ -285,10 +269,9 @@ class TestDecoding:
                 "part:warning", "part:command"} <= set(rows)
         assert set(rows) == set(EXAMPLES) | folded
 
-        decoder = vscode.VSCodeDecoder(Source(kind="file", location=Path("/x/s.json")))
         for name, unit in EXAMPLES.items():
             becomes = rows[name]
-            records = decoder.decode(unit)
+            records = vscode.VSCodeDecoder(Source(kind="file", location=Path("/x/s.json"))).decode(unit)
             classes = {type(r).__name__ for r in records}
             reasons = {r.reason for r in records if isinstance(r, Ignored)}
             if "Session" in becomes:
@@ -314,7 +297,6 @@ class TestDecoding:
     def test_usage_is_the_requests_total_from_result_usage(self):
         (conv,) = adapt(vscode).parse(S(kind="file", location=JSONL_USAGE))
         assert conv.prompts[0].responses[0].usage == Usage(input_tokens=12302, output_tokens=1739)
-        # A request whose result carries no usage has none, rather than zero.
         (plain,) = adapt(vscode).parse(S(kind="file", location=JSONL_CASE))
         assert all(r.usage is None for p in plain.prompts for r in p.responses)
 
@@ -329,7 +311,6 @@ class TestDecoding:
         )
         (conv,) = _assembly(_session_json(tmp_path, [request])).conversations
         (response,) = conv.prompts[0].responses
-        # Multi-provider cache rule applied separately: (2 + 21) + 20.
         assert response.usage == Usage(input_tokens=43, output_tokens=7)
         assert response.attributes["cache_read_input_tokens"] == "26"
         assert response.model == "m"
@@ -386,7 +367,6 @@ class TestDecoding:
         assert ledger.reasons[(Disposition.IGNORED, "tool-invocation:pending-restated")] == 1
 
     def test_a_pending_emission_after_a_settled_one_reverts_the_call_to_pending(self, tmp_path):
-        # The last emission is the state the call is left in, even when an earlier one settled it.
         settled = _invocation("c1", isComplete=True, resultDetails=[{"uri": {}}])
         path = _session_json(tmp_path, [_request(settled, _invocation("c1"))])
         (call,) = _tool_calls(list(adapt(vscode).parse(S(kind="file", location=path)))[0])
@@ -408,8 +388,6 @@ class TestDecoding:
         assert _assembly(path).ledger.count(Disposition.ORPHAN) == 0
 
     def test_a_call_restated_in_later_requests_keeps_its_last_input_and_final_state(self, tmp_path):
-        # Request 1 settles the call, request 2 restates it with other input, request 3
-        # settles it again as an error. Pairing is per call, so the last result is the error.
         error = {"isError": True, "output": []}
         first = _request(_invocation("c1", "Reading a", isComplete=True, resultDetails=[]),
                          request_id="r1", response_id="resp1", timestamp=1771376214522)
@@ -446,12 +424,12 @@ class TestDecoding:
     def test_patches_that_cannot_apply_are_counted_by_reason(self, tmp_path):
         header = {"version": 3, "sessionId": "j", "creationDate": 1771376214522, "requests": []}
         lines = [
-            {"kind": 1, "k": ["x"], "v": 1},  # before the root
+            {"kind": 1, "k": ["x"], "v": 1},
             {"kind": 0, "v": header},
             {"kind": 2, "k": ["requests"], "v": [_request("ok")]},
-            {"kind": 42, "k": ["requests"], "v": 1},  # unknown kind
-            {"kind": 1, "k": ["requests", 9, "result"], "v": {}},  # no such request
-            {"kind": 2, "k": [], "v": []},  # no key path
+            {"kind": 42, "k": ["requests"], "v": 1},
+            {"kind": 1, "k": ["requests", 9, "result"], "v": {}},
+            {"kind": 2, "k": [], "v": []},
         ]
         path = tmp_path / "h" / "chatSessions" / "j.jsonl"
         path.parent.mkdir(parents=True)
@@ -483,7 +461,6 @@ class TestDecoding:
         assert assembly.ledger.count(Disposition.UNKNOWN) == 0
 
     def test_a_session_without_creation_date_starts_at_its_latest_request(self, tmp_path):
-        # The adapter has always dated such a session by its latest request (not the earliest).
         path = _session_json(tmp_path, [_request(timestamp=1771376214522), _request(
             request_id="r2", response_id="resp2", timestamp=1771376314522)], creation=None)
         conv = list(adapt(vscode).parse(S(kind="file", location=path)))[0]

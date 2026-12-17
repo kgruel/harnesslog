@@ -71,7 +71,7 @@ def _patch_truncation(module) -> None:
         return siftd_assembly.jsonl_units(io.BytesIO(data))
 
     module.read_jsonl = read_jsonl
-    if getattr(module, "read", None) is original:  # ``read = read_jsonl`` binds the original
+    if getattr(module, "read", None) is original:
         module.read = read_jsonl
 
 
@@ -82,7 +82,7 @@ def _patch_task_log(module, remap) -> None:
         TASK_LOGS["named"] += 1
         if not (remap and log_path.startswith(remap[0])):
             TASK_LOGS["outside"] += 1
-            return None  # never read a live path; the library cannot see one either
+            return None
         out = original(remap[1] + log_path[len(remap[0]) :])
         TASK_LOGS["read"] += out is not None
         return out
@@ -105,7 +105,7 @@ def _decode(module, spec: dict) -> dict:
         assembly = adapt(module).assemble(source)
         conversations = canon.canon(assembly.conversations)
         ledger = canon.ledger(assembly.ledger)
-    except Exception as e:  # noqa: BLE001 - an error is a result to compare
+    except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
     finally:
         TRUNCATE["n"] = None

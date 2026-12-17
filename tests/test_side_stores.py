@@ -61,7 +61,7 @@ def test_an_opencode_store_reads_under_any_directory_name_and_creates_no_file(na
         renamed = db.with_name("store.sqlite")
         os.replace(db, renamed)
         assert OPENCODE.claims(renamed)
-        assert not OPENCODE.claims(db.with_name("missing.sqlite"))  # read-only: opening it creates nothing
+        assert not OPENCODE.claims(db.with_name("missing.sqlite"))
         assert _files(root) == (before - {db.relative_to(root)}) | {renamed.relative_to(root)}
 
 
@@ -75,7 +75,6 @@ def test_an_opencode_store_that_is_not_a_database_raises_a_decode_error(data):
     with tempfile.TemporaryDirectory() as tmp:
         db = Path(tmp) / "opencode.db"
         db.write_bytes(data)
-        # Too short for a page of a database with OpenCode's tables, so it is never one.
         with pytest.raises(DecodeError, match="opencode.db"):
             assemble(open_file(OPENCODE, db))
 
@@ -123,9 +122,10 @@ def test_any_vscode_workspace_json_decodes_with_a_string_or_no_workspace(data):
         assert conversation.workspace_path is None or isinstance(conversation.workspace_path, str)
 
 
-#: (line, the record it encodes or None). 30 bytes cannot spell a record, so a binary line is never one.
+_SHORTER_THAN_ANY_RECORD = 30
+
 _history_line = st.one_of(
-    st.binary(max_size=30).map(lambda raw: (raw, None)),
+    st.binary(max_size=_SHORTER_THAN_ANY_RECORD).map(lambda raw: (raw, None)),
     st.fixed_dictionaries({"conversationId": _json | st.just("c1"), "workspace": _json}).map(
         lambda record: (json.dumps(record).encode(), record)
     ),
@@ -183,6 +183,6 @@ def test_any_antigravity_summaries_give_a_string_or_no_workspace(rows):
         conn.close()
         workspace = open_file(ANTIGRAVITY, step).facts["workspace"]
         if all(cid != "c1" for cid, _ in rows):
-            assert workspace == "/w"  # the rows before it, for other conversations, cost nothing
+            assert workspace == "/w"
         assert workspace is None or isinstance(workspace, str)
         assert Follower(ANTIGRAVITY, step).bundle.facts["workspace"] == workspace

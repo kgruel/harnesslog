@@ -26,7 +26,6 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "harnesslog"
 
-# Calls on any receiver whose name alone means I/O.
 _IO_METHODS = frozenset({
     "read_text", "read_bytes", "write_text", "write_bytes", "open", "exists", "is_file", "is_dir",
     "stat", "lstat", "resolve", "glob", "rglob", "iterdir", "expanduser", "samefile", "absolute", "cwd", "home",
@@ -34,65 +33,66 @@ _IO_METHODS = frozenset({
     "unlink", "mkdir", "rmdir", "rename", "touch", "chmod", "lchmod", "symlink_to", "hardlink_to", "readlink",
     "is_symlink", "is_mount", "is_socket", "is_fifo", "is_block_device", "is_char_device", "owner", "walk",
 })
-# Methods that read the host's zone unless given one: (name, index of the zone argument).
-_ZONE_ARGUMENT = {"astimezone": 0, "fromtimestamp": 1}
-# Module roots whose every call is I/O or the clock.
+_ZONE_ARGUMENT_INDEX = {"astimezone": 0, "fromtimestamp": 1}
 _IO_MODULES = frozenset({"os", "subprocess", "time", "socket", "shutil", "tempfile"})
-# Decorators that cache for the life of the process.
 _PROCESS_CACHES = frozenset({"cache", "lru_cache"})
-# Bare calls.
 _IO_FUNCTIONS = frozenset({"open"})
 
 #: The edge: every function allowed to read outside its arguments, directly or
-#: through another library function. Shrink-only.
-EDGE = frozenset({
-    # The edge module: files in, bundles out, and the live tail.
-    "edge._signature",
-    "edge.SideCache.get",
-    "edge._read_role",
-    "edge.read_side",
-    "edge.open_file",
-    "edge.Follower.__init__",
-    "edge.Follower._start",
-    "edge.Follower._side_signatures",
-    "edge.Follower._fact_signatures",
-    "edge.Follower._changed_beside",
-    "edge.Follower.poll",
-    # Discovery walks the roots; a claim may check a path against the expanded home directory.
-    "_lift.discover_files",
-    "decoders.aider.discover",
-    "decoders.antigravity_cli.discover",
-    "decoders.claude_code.discover",
-    "decoders.codex_cli.discover",
-    "decoders.copilot_cli.discover",
-    "decoders.opencode.discover",
-    "decoders.pi_agent.discover",
-    "decoders.vscode.discover",
-    "decoders.codex_cli.can_handle",
-    "decoders.copilot_cli.can_handle",
-    "decoders.pi_agent.can_handle",
-    "decoders.opencode.can_handle",  # reads the schema of a database not named opencode.db
-    "decoders.copilot_cli.<module>",  # the default roots honour $COPILOT_HOME, as siftd's do
-    # Antigravity's facts extractor reads the root's stores (with the caller's SideCache).
-    "_lift.open_external_db",
-    "decoders.antigravity_cli.facts",
-    "decoders.antigravity_cli._resolve_model",
-    "decoders.antigravity_cli._load_summary_workspaces",
-    "decoders.antigravity_cli._history_workspaces",
-    # OpenCode and VS Code are lifted verbatim (note 05): their readers open their own
-    # sources, and VS Code's decoder reads the workspace's workspace.json.
-    "decoders.opencode.read",
-    "decoders.opencode.read_rows",
-    "decoders.vscode.read",
-    "decoders.vscode.read_strict",
-    "decoders.vscode.read_lenient",
-    "decoders.vscode._read",
-    "decoders.vscode._load_whole",
-    "decoders.vscode._replay",
-    "decoders.vscode._resolve_workspace",
-    "decoders.vscode.VSCodeDecoder.decode",
-    "decoders.vscode.VSCodeDecoder._session",
-})
+#: through another library function, with the reason. Shrink-only.
+EDGE: dict[str, str] = {
+    **dict.fromkeys([
+        "edge._signature",
+        "edge.SideCache.get",
+        "edge._read_role",
+        "edge.read_side",
+        "edge.open_file",
+        "edge.Follower.__init__",
+        "edge.Follower._start",
+        "edge.Follower._side_signatures",
+        "edge.Follower._fact_signatures",
+        "edge.Follower._changed_beside",
+        "edge.Follower.poll",
+    ], "the edge module: files in, bundles out, and the live tail"),
+    **dict.fromkeys([
+        "_lift.discover_files",
+        "decoders.aider.discover",
+        "decoders.antigravity_cli.discover",
+        "decoders.claude_code.discover",
+        "decoders.codex_cli.discover",
+        "decoders.copilot_cli.discover",
+        "decoders.opencode.discover",
+        "decoders.pi_agent.discover",
+        "decoders.vscode.discover",
+        "decoders.codex_cli.can_handle",
+        "decoders.copilot_cli.can_handle",
+        "decoders.pi_agent.can_handle",
+    ], "discovery walks the roots; a claim may check a path against the expanded home directory"),
+    "decoders.opencode.can_handle": "reads the schema of a database not named opencode.db",
+    "decoders.copilot_cli.<module>": "the default roots honour $COPILOT_HOME",
+    **dict.fromkeys([
+        "_lift.open_external_db",
+        "decoders.antigravity_cli.facts",
+        "decoders.antigravity_cli._resolve_model",
+        "decoders.antigravity_cli._load_summary_workspaces",
+        "decoders.antigravity_cli._history_workspaces",
+    ], "Antigravity's facts extractor reads the root's stores, with the caller's SideCache"),
+    **dict.fromkeys([
+        "decoders.opencode.read",
+        "decoders.opencode.read_rows",
+        "decoders.vscode.read",
+        "decoders.vscode.read_strict",
+        "decoders.vscode.read_lenient",
+        "decoders.vscode._read",
+        "decoders.vscode._load_whole",
+        "decoders.vscode._replay",
+    ], "the reader opens its own source"),
+    **dict.fromkeys([
+        "decoders.vscode._resolve_workspace",
+        "decoders.vscode.VSCodeDecoder.decode",
+        "decoders.vscode.VSCodeDecoder._session",
+    ], "VS Code's decoder reads the workspace's workspace.json"),
+}
 
 
 def _dotted(node: ast.AST) -> str:
@@ -115,7 +115,7 @@ def _walk(tree: ast.AST) -> tuple[dict[str, list[str]], dict[str, set[tuple[str,
     same class (``self._start()``); calls on other objects (``d.get``) are not
     followed, so a common method name never spreads impurity it does not carry.
     """
-    io_modules = {  # local names bound to an I/O module, or to something imported from one
+    io_modules = {
         alias.asname or alias.name
         for node in ast.walk(tree)
         if isinstance(node, ast.Import)
@@ -168,7 +168,7 @@ def _why(call: ast.Call, io_modules: set[str] = frozenset(_IO_MODULES)) -> str |
     if isinstance(func, ast.Attribute):
         if func.attr in _IO_METHODS:
             return name
-        if func.attr in _ZONE_ARGUMENT and _no_zone(call, _ZONE_ARGUMENT[func.attr]):
+        if func.attr in _ZONE_ARGUMENT_INDEX and _no_zone(call, _ZONE_ARGUMENT_INDEX[func.attr]):
             return f"{name}() with no zone (the host's)"
     return None
 
@@ -209,7 +209,7 @@ def _scan() -> dict[str, list[str]]:
                         targets.add(f"{module}.{target}")
                 elif name in defined:
                     targets.add(f"{module}.{name}")
-                elif len(top_level.get(name, ())) == 1:  # imported from another library module
+                elif len(top_level.get(name, ())) == 1:
                     targets.add(top_level[name][0])
             calls[f"{module}.{scope}"] = targets
     impure = dict(direct)

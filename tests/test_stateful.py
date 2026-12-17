@@ -7,8 +7,10 @@ import json
 import os
 import tempfile
 from collections import Counter
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -24,15 +26,24 @@ from harnesslog.records import Disposition as D
 
 R = importlib.import_module("harnesslog.records")
 
+@dataclass
+class _UsageParts:
+    snapshot: T.Usage | None = None
+    snapshot_details: dict[str, int] = field(default_factory=dict)
+    increments: T.Usage | None = None
+    increment_details: dict[str, int] = field(default_factory=dict)
+
+
 H = T.HarnessInfo(name="t", source="test", log_format="jsonl")
 TS0 = "2026-01-01T00:00:00Z"
 DEFAULT_SESSION = R.Session(external_id="t::default", started_at=TS0, workspace_path="/def", branch="main", attributes={"d": "1"})
 KEYS = st.sampled_from([None, "k1", "k2", "k3"])
 CALL_IDS = st.sampled_from([None, "c1", "c2", "c1:2"])
-# "+02:00" sorts after the "Z" times as a string and names the earliest instant (NOW-7). "05.000Z"
-# names 05Z's instant (a tie, broken by string); the naive time is UTC with no designator.
-TIMES = st.sampled_from([None, "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", "2026-01-01T00:00:05Z", "2026-01-01T00:00:09Z",
-                        "2026-01-01T02:00:00+02:00", "2026-01-01T00:00:05.000Z", "2026-01-01T00:00:07"])
+UTC_TIMES = ["2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", "2026-01-01T00:00:05Z", "2026-01-01T00:00:09Z"]
+EARLIEST_INSTANT_LATEST_STRING = "2026-01-01T02:00:00+02:00"
+SAME_INSTANT_AS_05Z = "2026-01-01T00:00:05.000Z"
+NAIVE_READ_AS_UTC = "2026-01-01T00:00:07"
+TIMES = st.sampled_from([None, *UTC_TIMES, EARLIEST_INSTANT_LATEST_STRING, SAME_INSTANT_AS_05Z, NAIVE_READ_AS_UTC])
 ATTRS = st.dictionaries(st.sampled_from(["a", "b"]), st.sampled_from(["1", "2"]), max_size=2)
 USAGES = st.one_of(
     st.none(),
@@ -79,7 +90,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
     r_attrs: dict[int, dict[str, str]] = {}
     resp_slots: list[tuple[int, str | None]] = []
     r_since_p, latest = False, None
-    u_parts: dict[int, list] = {}  # slot -> [snap, snap_d, inc, inc_d]
+    u_parts: dict[int, _UsageParts] = {}
     wait_any: list[tuple[int, R.Record]] = []
     wait_key: dict[str, list[tuple[int, R.Record]]] = {}
     used_cids: set[str] = set()
@@ -101,10 +112,10 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
 
     def apply_pending(slot: int, r: R.Record) -> None:
         if isinstance(r, R.UsageRec):
-            p = u_parts.setdefault(slot, [None, {}, None, {}])
-            p[2] = _sum_u(p[2], r.usage)
+            p = u_parts.setdefault(slot, _UsageParts())
+            p.increments = _sum_u(p.increments, r.usage)
             for k, v in r.usage_details.items():
-                p[3][k] = p[3].get(k, 0) + v
+                p.increment_details[k] = p.increment_details.get(k, 0) + v
         elif isinstance(r, R.PatchRec):
             r_attrs.setdefault(slot, {}).update(r.attributes)
         mark(r, D.PATCH)
@@ -176,8 +187,8 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                     r_model[slot] = (rec.model, False)
                 r_attrs[slot].update(rec.attributes)
                 if rec.usage is not None or rec.usage_details:
-                    p = u_parts.setdefault(snap_slot[key], [None, {}, None, {}])
-                    p[0], p[1] = rec.usage, dict(rec.usage_details)
+                    p = u_parts.setdefault(snap_slot[key], _UsageParts())
+                    p.snapshot, p.snapshot_details = rec.usage, dict(rec.usage_details)
                 if rec.at is not None:
                     timeline.append((None, None, rec.at))
                 mark(rec, D.MERGE)
@@ -185,8 +196,8 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 mark(rec, D.EVENT)
                 slot = open_resp(rec.at, key, rec.external_id, rec.model, rec.attributes)
                 if rec.usage is not None or rec.usage_details:
-                    p = u_parts.setdefault(snap_slot[key] if key else slot, [None, {}, None, {}])
-                    p[0], p[1] = rec.usage, dict(rec.usage_details)
+                    p = u_parts.setdefault(snap_slot[key] if key else slot, _UsageParts())
+                    p.snapshot, p.snapshot_details = rec.usage, dict(rec.usage_details)
         elif isinstance(rec, R.ToolCallRec):
             cidx, next_cidx, ident, rank = next_cidx, next_cidx + 1, None, 1
             if rec.call_id is not None:
@@ -302,8 +313,9 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
         assert r.model == r_model[slot][0] and all(r.attributes[ak] == av for ak, av in r_attrs[slot].items())
         assert (json.loads(r.attributes[T.MERGED_EXTERNAL_IDS_ATTRIBUTE]) if slot in merged_ids else None) == merged_ids.get(slot)
         assert (T.MERGED_EXTERNAL_IDS_ATTRIBUTE in r.attributes) == (slot in merged_ids)
-        sn, sd, ic, id_ = u_parts.get(slot, [None, {}, None, {}])
-        assert r.usage == _sum_u(sn, ic)
+        parts = u_parts.get(slot, _UsageParts())
+        sd, id_ = parts.snapshot_details, parts.increment_details
+        assert r.usage == _sum_u(parts.snapshot, parts.increments)
         for dk in ("cache_read_input_tokens", "reasoning_output_tokens"):
             assert r.attributes.get(dk) == (str(sd.get(dk, 0) + id_.get(dk, 0)) if (dk in sd or dk in id_) else None)
         exp_cidxs = by_slot.get(slot, [])
@@ -322,7 +334,6 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                     assert tc.attributes["completed_at"] == exp_c
             else:
                 assert tc.result is None and tc.status == "pending"
-        # Relabelled tool_use markers in content stay unique for distinct calls on the same response
         tool_ids = [b.content["id"] for b in r.content if b.block_type == "tool_use" and isinstance(b.content, dict)]
         call_ext_ids = {tc.external_id for tc in r.tool_calls if tc.external_id is not None}
         for tc in r.tool_calls:
@@ -486,10 +497,7 @@ def test_assembler_error_contracts(kind: str) -> None:
             a.feed(R.SessionUsageRec(totals=[T.SessionModelUsage("m", input_tokens=1), T.SessionModelUsage("m", output_tokens=2)]))
     else:
         with pytest.raises(hl.AssemblyError, match="non-record"):
-            a.feed({"not": "a record"})  # type: ignore[arg-type]
-
-
-# --- Follower stateful differential oracle vs open_file ----------------------
+            a.feed(cast(Any, {"not": "a record"}))
 
 
 def _claude_line(uid: int, text: str = "hi") -> bytes:
@@ -562,7 +570,6 @@ class FollowerStateMachine(RuleBasedStateMachine):
         self.follower = hl.Follower(CLAUDE, self.path, cursor=cur)
         assert self.follower.cursor == cur and not self.follower.deleted
         self.emitted.clear()
-        # A replacement or truncation the cursor has not seen resets the resumed follower: every line is new.
         self.effective_since = 1 if self.expect_file_reset else cur.next_line
         if self.path.exists():
             self.last_polled_side = hl.open_file(CLAUDE, self.path).side
@@ -604,7 +611,7 @@ class FollowerStateMachine(RuleBasedStateMachine):
     def atomic_replace(self, n_lines: int, with_partial: bool) -> None:
         self.uid += 1
         if self.path.exists():
-            (self.root / f"pin-{self.uid}").hardlink_to(self.path)  # prevent tmpfs inode ABA recycling
+            (self.root / f"pin-{self.uid}").hardlink_to(self.path)
         tmp = self.root / f"tmp-{self.uid}-{n_lines}.jsonl"
         tmp.write_bytes(b"".join(self._next_line("rep-" + "x" * 10) for _ in range(n_lines)) + (b'{"partial": true' if with_partial else b""))
         tmp.replace(self.path)

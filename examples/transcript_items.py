@@ -76,7 +76,7 @@ class Transcript:
     def refresh(self) -> bool:
         """Read what was written since the last refresh. True when anything changed."""
         records, reset = self.follower.poll()
-        if reset:  # the log was replaced, or its meta.json changed: what was shown no longer stands
+        if reset:
             self._clear()
         for at, rec, line in records:
             self._ingest(at, rec, line)
@@ -116,7 +116,7 @@ class Transcript:
             if "isSidechain" in flags and not self.parent:
                 return  # a sub-agent's turn inside the session's own log; a sub-agent's log is all sidechain
             if "isCompactSummary" in flags:
-                return  # the summary compaction wrote, not something the person typed
+                return
         if isinstance(rec, PromptRec):
             text = text_of(rec.content)
             if text:
@@ -143,9 +143,8 @@ class Transcript:
                 item["status"] = rec.status
                 item["result"] = redact(json.dumps(rec.result, ensure_ascii=False))
         elif isinstance(rec, Meta) and rec.attributes.get("title"):
-            self.title = rec.attributes["title"]  # ai-title, which the decoder decodes
+            self.title = rec.attributes["title"]
         elif line is not None:
-            # A unit the decoder does not decode is still here, raw: a custom title is read from it.
             try:
                 raw = json.loads(line.data)
             except ValueError:

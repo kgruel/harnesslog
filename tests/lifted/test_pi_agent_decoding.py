@@ -79,7 +79,7 @@ class TestDecoderTable:
         for name, becomes in rows:
             kind = re.match(r"`([^`]+)`", name).group(1)
             if "any other kind" in name:
-                continue  # named as Unknown by design: an unseen usage kind is not guessed at
+                continue
             unit = {"type": kind, "timestamp": TS, "id": "x"}
             role = re.search(r"role `([^`]+)`", name)
             if role:

@@ -11,7 +11,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import BY_NAME, GOLDEN_DIR, ROOT, golden_bundle, golden_cases
+from conftest import BY_NAME, GOLDEN_ROOT, ROOT, golden_cases
 
 import harnesslog as hl
 from harnesslog.decoders import HARNESSES
@@ -78,9 +78,6 @@ def _commit_wal_workspace(writer: sqlite3.Connection, root: Path) -> None:
     assert (db.stat().st_size, db.stat().st_mtime_ns) == before and Path(f"{db}-wal").stat().st_size > 0
 
 
-# --- Public API, discovery, errors, Follower constructor guards --------------
-
-
 def test_discover_filters_walk_through_claims(tmp_path: Path) -> None:
     mine, other = tmp_path / "mine.jsonl", tmp_path / "other.jsonl"
     h = dataclasses.replace(CLAUDE, discover=lambda _r: iter([mine, other]), claims=lambda p: p == mine)
@@ -126,60 +123,69 @@ def test_public_error_hierarchy_and_follower_constructor_guards(tmp_path: Path) 
         hl.open_file(AIDER, aider_file)
 
 
-def test_follower_cursor_from_end_and_delete_signal(tmp_path: Path) -> None:
-    """Public Cursor handoff, from_end EOF attach (with partial tail), and delete detection."""
+def _session_file(tmp_path: Path, *texts: str) -> Path:
     path = tmp_path / "p" / "s1.jsonl"
     path.parent.mkdir()
-    line1 = _jsonl(_claude_user("one"))
-    line2 = _jsonl(_claude_user("two"))
+    path.write_bytes(_jsonl(*(_claude_user(text) for text in texts)))
+    return path
+
+
+def _caught_up_cursor(path: Path) -> hl.Cursor:
+    tail = hl.Follower(CLAUDE, path)
+    tail.poll()
+    return tail.cursor
+
+
+def test_from_end_skips_complete_lines_and_holds_a_partial_one(tmp_path: Path) -> None:
+    path = _session_file(tmp_path, "one", "two")
+    complete = path.stat().st_size
     partial_head = b'{"type":"user","sessionId":"s1","uuid":"u-three","timestamp":"2026-12-07T10:00:02Z","message":'
     partial_tail = b'{"role":"user","content":"three"}}\n'
-    path.write_bytes(line1 + line2 + partial_head)
+    with path.open("ab") as f:
+        f.write(partial_head)
 
-    # 1. Attach at EOF: consumes lines 1..2 silently, holds partial line 3, exposes public Cursor
     tail = hl.Follower(CLAUDE, path, from_end=True)
     st = path.stat()
     assert not tail.deleted
-    assert tail.cursor == hl.Cursor(
-        device=st.st_dev, inode=st.st_ino, offset=len(line1) + len(line2), next_line=3, next_unit=2,
-    )
+    assert tail.cursor == hl.Cursor(device=st.st_dev, inode=st.st_ino, offset=complete, next_line=3, next_unit=2)
     assert tail.poll() == ([], False)
 
-    # Complete line 3 -> emitted cleanly with original line number 3 and unit 2
     with path.open("ab") as f:
         f.write(partial_tail)
     recs, reset = tail.poll()
     assert not reset and [(at.line, at.unit, at.native) for at, _, _ in recs] == [(3, 2, "u-three")]
-    saved = tail.cursor
-    assert saved.next_line == 4 and saved.next_unit == 3 and saved.offset == path.stat().st_size
+    cursor = tail.cursor
+    assert cursor.next_line == 4 and cursor.next_unit == 3 and cursor.offset == path.stat().st_size
 
-    # 2. Cursor handoff into a fresh Follower: resumes seamlessly on append, resets on truncation
+
+def test_a_handed_off_cursor_resumes_on_append_and_resets_on_truncation(tmp_path: Path) -> None:
+    path = _session_file(tmp_path, "one", "two", "three")
+    saved = _caught_up_cursor(path)
     resumed = hl.Follower(CLAUDE, path, cursor=saved)
     assert resumed.cursor == saved and not resumed.deleted
-    line4 = _jsonl(_claude_user("four"))
     with path.open("ab") as f:
-        f.write(line4)
-    recs4, reset4 = resumed.poll()
-    assert not reset4 and [(at.line, at.unit, at.native) for at, _, _ in recs4] == [(4, 3, "u-four")]
+        f.write(_jsonl(_claude_user("four")))
+    recs, reset = resumed.poll()
+    assert not reset and [(at.line, at.unit, at.native) for at, _, _ in recs] == [(4, 3, "u-four")]
 
-    # Truncating to a shorter file after cursor handoff triggers reset and re-emits from line 1
-    resumed2 = hl.Follower(CLAUDE, path, cursor=resumed.cursor)
+    handed_on = hl.Follower(CLAUDE, path, cursor=resumed.cursor)
     path.write_bytes(_jsonl(_claude_user("fresh")))
-    recs_trunc, reset_trunc = resumed2.poll()
-    assert reset_trunc and [(at.line, at.native) for at, rec, _ in recs_trunc if type(rec).__name__ == "PromptRec"] == [(1, "u-fresh")]
+    recs, reset = handed_on.poll()
+    assert reset and [(at.line, at.native) for at, rec, _ in recs if type(rec).__name__ == "PromptRec"] == [(1, "u-fresh")]
 
-    # 3. Delete signal: absent file never seen -> deleted=False; seen file unlinked -> deleted=True
-    missing = tmp_path / "p" / "never.jsonl"
-    f_missing = hl.Follower(CLAUDE, missing, from_end=True)
-    assert f_missing.poll() == ([], False) and not f_missing.deleted and f_missing.cursor == hl.Cursor()
 
+def test_deletion_is_signalled_only_for_a_seen_file_and_recreation_resets(tmp_path: Path) -> None:
+    path = _session_file(tmp_path, "one")
+    never = hl.Follower(CLAUDE, path.with_name("never.jsonl"), from_end=True)
+    assert never.poll() == ([], False) and not never.deleted and never.cursor == hl.Cursor()
+
+    tail = hl.Follower(CLAUDE, path, cursor=_caught_up_cursor(path))
     path.unlink()
-    assert resumed2.poll() == ([], False) and resumed2.deleted
-    # Recreating path after observed deletion resets cleanly and clears deleted
+    assert tail.poll() == ([], False) and tail.deleted
     path.write_bytes(_jsonl(_claude_user("reborn")))
-    recs_reborn, reset_reborn = resumed2.poll()
-    assert reset_reborn and not resumed2.deleted
-    assert [at.native for at, rec, _ in recs_reborn if type(rec).__name__ == "PromptRec"] == ["u-reborn"]
+    recs, reset = tail.poll()
+    assert reset and not tail.deleted
+    assert [at.native for at, rec, _ in recs if type(rec).__name__ == "PromptRec"] == ["u-reborn"]
 
 
 def test_display_code_is_not_in_the_library() -> None:
@@ -197,16 +203,13 @@ def test_display_code_is_not_in_the_library() -> None:
     assert not names & DISPLAY_SYMBOLS
 
 
-# --- Golden native ids, Claude disagreements/git, Aider quirks ---------------
-
-
 @pytest.mark.parametrize("name", sorted(STATED_ID))
-def test_every_unit_record_carries_the_id_its_line_states(name: str, tmp_path: Path, at_root) -> None:
+def test_every_unit_record_carries_the_id_its_line_states(name: str, golden_bundle) -> None:
     stated = 0
     for harness, case in golden_cases():
         if harness != name:
             continue
-        for at, _rec, line in hl.records(golden_bundle(name, case, tmp_path)):
+        for at, _rec, line in hl.records(golden_bundle(name, case)):
             if at.part != "unit" or line is None or line.data is None:
                 continue
             assert at.native == STATED_ID[name](json.loads(line.data)), (case, at)
@@ -248,9 +251,6 @@ def test_aider_timezone_unread_lone_cr_and_erased_lines() -> None:
     assert (tok_at.line, tok_at.offset) == (full.lines[8].n, full.lines[8].offset)
 
 
-# --- SideCache, Antigravity tasks/facts/WAL, OpenCode WAL, VSCode lenient ----
-
-
 def test_side_cache_keyed_by_kind_and_invalidates_on_change(tmp_path: Path) -> None:
     store = tmp_path / "history.jsonl"
     store.write_text("a\n")
@@ -263,8 +263,8 @@ def test_side_cache_keyed_by_kind_and_invalidates_on_change(tmp_path: Path) -> N
     assert hl.SideCache().get("t", store, load) == "a\nbb\n" and len(reads) == 3
 
 
-def test_antigravity_side_dir_tasks_facts_and_wal_reset_follower(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root, path = _ag_transcript(tmp_path)
+def test_a_task_log_appearing_resets_the_follower_with_the_full_output(tmp_path: Path) -> None:
+    _, path = _ag_transcript(tmp_path)
     tasks = path.parent.parent / "tasks"
     notice = ('<SYSTEM_MESSAGE>\n[Message] content=Task id "conv-1/task-1" finished with result:\n\n'
               "inline\n\nLog: file:///x/.gemini/antigravity-cli/brain/conv-1/.system_generated/tasks/task-1.log\n</SYSTEM_MESSAGE>")
@@ -282,31 +282,40 @@ def test_antigravity_side_dir_tasks_facts_and_wal_reset_follower(tmp_path: Path,
     again, reset = follower.poll()
     assert reset and [r.result["output"] for _, r, _ in again if type(r).__name__ == "ToolResultRec"][-1] == "the full output\n"
 
-    # Racing iterdir on removed side directory reads as absent
+
+def test_a_side_dir_removed_mid_listing_reads_as_absent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, path = _ag_transcript(tmp_path)
+    tasks = path.parent.parent / "tasks"
+    tasks.mkdir()
+    (tasks / "task-1.log").write_text("output\n")
     orig_iterdir = Path.iterdir
     monkeypatch.setattr(Path, "iterdir", lambda self: (_ for _ in ()).throw(FileNotFoundError(self)) if self == tasks else orig_iterdir(self))
     assert hl.read_side(ANTIGRAVITY, path) == {"tasks": None}
-    monkeypatch.undo()
 
-    # Live fact change (history.jsonl) + WAL commit in conversation_summaries.db
-    root2, path2 = _ag_transcript(tmp_path / "wal")
-    writer = _summaries_wal(root2)
+
+def test_a_wal_commit_changes_the_workspace_fact_and_resets_the_follower(tmp_path: Path) -> None:
+    root, path = _ag_transcript(tmp_path)
+    writer = _summaries_wal(root)
     try:
         cache = hl.SideCache()
-        f2 = hl.Follower(ANTIGRAVITY, path2, cache=cache)
-        f2_first, f2_reset = f2.poll()
-        assert f2_first and not f2_reset and f2.bundle.facts["workspace"] is None
-        _commit_wal_workspace(writer, root2)
-        assert hl.open_file(ANTIGRAVITY, path2, cache=cache).facts["workspace"] == "/repo/from-wal"
-        f2_again, f2_reset2 = f2.poll()
-        assert f2_reset2 and f2_again == f2_first and f2.bundle.facts["workspace"] == "/repo/from-wal"
-        (root2 / "history.jsonl").write_text(json.dumps({"workspace": "/from-history", "conversationId": "conv-1"}) + "\n")
-        assert [r for r, _, _ in hl.assemble(hl.open_file(ANTIGRAVITY, path2)).ledger.inputs] == ["primary", "side:tasks", "fact:model", "fact:workspace"]
+        follower = hl.Follower(ANTIGRAVITY, path, cache=cache)
+        first, reset = follower.poll()
+        assert first and not reset and follower.bundle.facts["workspace"] is None
+        _commit_wal_workspace(writer, root)
+        assert hl.open_file(ANTIGRAVITY, path, cache=cache).facts["workspace"] == "/repo/from-wal"
+        again, reset = follower.poll()
+        assert reset and again == first and follower.bundle.facts["workspace"] == "/repo/from-wal"
     finally:
         writer.close()
 
 
-def test_opencode_wal_change_paths_and_vscode_lenient_reader(tmp_path: Path, at_root) -> None:
+def test_an_antigravity_ledger_names_its_side_and_fact_inputs(tmp_path: Path) -> None:
+    root, path = _ag_transcript(tmp_path)
+    (root / "history.jsonl").write_text(json.dumps({"workspace": "/from-history", "conversationId": "conv-1"}) + "\n")
+    assert [r for r, _, _ in hl.assemble(hl.open_file(ANTIGRAVITY, path)).ledger.inputs] == ["primary", "side:tasks", "fact:model", "fact:workspace"]
+
+
+def test_opencode_wal_change_paths_and_vscode_lenient_reader(tmp_path: Path, golden_bundle) -> None:
     from harnesslog.decoders import opencode, vscode
 
     db = tmp_path / "opencode.db"
@@ -317,21 +326,21 @@ def test_opencode_wal_change_paths_and_vscode_lenient_reader(tmp_path: Path, at_
     writer = sqlite3.connect(db)
     writer.execute("PRAGMA journal_mode=WAL")
     writer.execute("PRAGMA wal_autocheckpoint=0")
-    writer.executescript((ROOT / GOLDEN_DIR / "opencode" / "multi_session" / "setup.sql").read_text())
+    writer.executescript((GOLDEN_ROOT / "opencode" / "multi_session" / "setup.sql").read_text())
     try:
         assert Path(f"{db}-wal").stat().st_size > 0
-        expected = json.loads((ROOT / GOLDEN_DIR / "opencode" / "multi_session" / "expected.json").read_text())
+        expected = json.loads((GOLDEN_ROOT / "opencode" / "multi_session" / "expected.json").read_text())
         assert len(hl.assemble(hl.Bundle(OPENCODE, db)).conversations) == len(expected) > 1
     finally:
         writer.close()
 
     for case in ("json_format", "jsonl_tool_calls"):
-        bundle = golden_bundle("vscode", case, tmp_path)
+        bundle = golden_bundle("vscode", case)
         assert list(hl.decode(vscode.read_lenient(bundle), vscode.HARNESS.decoder(bundle))) == list(hl.records(bundle))
 
     torn = tmp_path / "chatSessions" / "torn.jsonl"
     torn.parent.mkdir()
-    torn.write_bytes(Path(golden_bundle("vscode", "jsonl_tool_calls", tmp_path).path).read_bytes() + b'{"kind": 1, "k": ["requ')
+    torn.write_bytes(Path(golden_bundle("vscode", "jsonl_tool_calls").path).read_bytes() + b'{"kind": 1, "k": ["requ')
     live = hl.Bundle(vscode.HARNESS, torn)
     with pytest.raises(hl.AdapterParseError):
         list(hl.records(live))

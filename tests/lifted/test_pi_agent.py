@@ -34,8 +34,7 @@ class TestPiAgentAdapter:
         tc = prompt.responses[0].tool_calls[0]
         assert tc.tool_name == "Read" and tc.status == "success" and "Test Project" in str(tc.result)
         resp = conv.prompts[0].responses[0]
-        # pi's input excludes the 50 cache-read tokens; siftd stores it inclusive: 500 + 50.
-        assert resp.usage.input_tokens == 550 and resp.usage.output_tokens == 120 and resp.model == "claude-opus-4-6"
+        assert resp.usage.input_tokens == 500 + 50 and resp.usage.output_tokens == 120 and resp.model == "claude-opus-4-6"
         assert resp.attributes["cache_read_input_tokens"] == "50" and resp.attributes["cost"] == "0.0111"
         assert [b for b in resp.content if b.block_type == "thinking" and "README" in b.content["text"]]
 

@@ -58,43 +58,11 @@ HARNESS_SOURCE = "multi"
 HARNESS_LOG_FORMAT = "json"
 HARNESS_DISPLAY_NAME = "VSCode"
 
-DEFAULT_LOCATIONS = [
-    # workspaceStorage: per-workspace chat sessions.
-    # macOS
-    "~/Library/Application Support/Code/User/workspaceStorage",
-    "~/Library/Application Support/Code - Insiders/User/workspaceStorage",
-    "~/Library/Application Support/Cursor/User/workspaceStorage",
-    "~/Library/Application Support/Windsurf/User/workspaceStorage",
-    # Linux
-    "~/.config/Code/User/workspaceStorage",
-    "~/.config/Code - Insiders/User/workspaceStorage",
-    "~/.config/Cursor/User/workspaceStorage",
-    "~/.config/Windsurf/User/workspaceStorage",
-    # Windows
-    "~/AppData/Roaming/Code/User/workspaceStorage",
-    "~/AppData/Roaming/Code - Insiders/User/workspaceStorage",
-    "~/AppData/Roaming/Cursor/User/workspaceStorage",
-    "~/AppData/Roaming/Windsurf/User/workspaceStorage",
-    # globalStorage: no-workspace ("empty window") chat sessions.
-    # macOS
-    "~/Library/Application Support/Code/User/globalStorage",
-    "~/Library/Application Support/Code - Insiders/User/globalStorage",
-    "~/Library/Application Support/Cursor/User/globalStorage",
-    "~/Library/Application Support/Windsurf/User/globalStorage",
-    # Linux
-    "~/.config/Code/User/globalStorage",
-    "~/.config/Code - Insiders/User/globalStorage",
-    "~/.config/Cursor/User/globalStorage",
-    "~/.config/Windsurf/User/globalStorage",
-    # Windows
-    "~/AppData/Roaming/Code/User/globalStorage",
-    "~/AppData/Roaming/Code - Insiders/User/globalStorage",
-    "~/AppData/Roaming/Cursor/User/globalStorage",
-    "~/AppData/Roaming/Windsurf/User/globalStorage",
-]
+_CONFIG_DIRS = ("~/Library/Application Support", "~/.config", "~/AppData/Roaming")
+_PRODUCTS = ("Code", "Code - Insiders", "Cursor", "Windsurf")
+_STORAGES = ("workspaceStorage", "globalStorage")
+DEFAULT_LOCATIONS = [f"{d}/{p}/User/{s}" for s in _STORAGES for d in _CONFIG_DIRS for p in _PRODUCTS]
 
-# Shared glob patterns cover both workspaceStorage (per-workspace) and
-# globalStorage/emptyWindowChatSessions (no-workspace) layouts.
 _GLOB_PATTERNS = [
     "*/chatSessions/*.json",
     "*/chatSessions/*.jsonl",
@@ -102,8 +70,6 @@ _GLOB_PATTERNS = [
     "emptyWindowChatSessions/*.jsonl",
 ]
 
-# VS Code serializes the registered tool ID (Copilot ContributedToolName for
-# the bundled extension). Unrecognized extension tools keep their own names.
 TOOL_ALIASES: dict[str, str] = {
     "copilot_readFile": "file.read",
     "copilot_findFiles": "file.glob",
@@ -124,11 +90,11 @@ TOOL_ALIASES: dict[str, str] = {
     "manage_todo_list": "ui.todo",
 }
 
-# Response parts whose kind is content kept as the raw part, with no Unknown.
 _RAW_CONTENT_KINDS = frozenset({"inlineReference", "mcpServersStarting", "progressMessage", "warning", "command"})
 
-# JSONL patch kinds the replay folds into the session state (see _replay).
-_FOLDED_PATCH_KINDS = frozenset({0, 1, 2, 3})
+_PATCH_INITIAL, _PATCH_SET, _PATCH_PUSH, _PATCH_DELETE = 0, 1, 2, 3
+_PATCH_MUTATIONS = frozenset({_PATCH_SET, _PATCH_PUSH, _PATCH_DELETE})
+_FOLDED_PATCH_KINDS = _PATCH_MUTATIONS | {_PATCH_INITIAL}
 
 _IGNORED_THINKING_MARKER = "thinking:marker"
 _IGNORED_RESTATED_PENDING = "tool-invocation:pending-restated"
@@ -145,9 +111,6 @@ def can_handle(path: Path) -> bool:
         return False
     parts = path.parts
     return "chatSessions" in parts or "emptyWindowChatSessions" in parts
-
-
-# --- Units: what the reader yields ---------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -272,12 +235,12 @@ def _replay(path: Path, *, strict: bool) -> tuple[dict[str, Any] | None, list[st
 
         kind = patch.get("kind")
         value = patch.get("v")
-        if kind == 0:
+        if kind == _PATCH_INITIAL:
             if strict and not isinstance(value, dict):
                 raise AdapterParseError(f"VSCode source {path} has an invalid initial session payload")
             state = value if isinstance(value, dict) else None
             continue
-        if kind not in (1, 2, 3):
+        if kind not in _PATCH_MUTATIONS:
             unapplied.append(f"patch:kind-{kind}")
             continue
         if state is None:
@@ -287,10 +250,10 @@ def _replay(path: Path, *, strict: bool) -> tuple[dict[str, Any] | None, list[st
         if not isinstance(key_path, list) or not key_path:
             unapplied.append("patch:no-path")
             continue
-        if kind == 2:
+        if kind == _PATCH_PUSH:
             applied = _append_at_path(state, key_path, value, patch.get("i"))
         else:
-            applied = _set_at_path(state, key_path, value, delete=kind == 3)
+            applied = _set_at_path(state, key_path, value, delete=kind == _PATCH_DELETE)
         if not applied:
             unapplied.append("patch:path-missing")
 
@@ -354,9 +317,6 @@ def _append_at_path(obj: dict | list, path: list, value, start=None) -> bool:
     return True
 
 
-# --- Decoding ------------------------------------------------------------------
-
-
 class VSCodeDecoder:
     """Turns each unit of a VSCode session into canonical records.
 
@@ -368,7 +328,7 @@ class VSCodeDecoder:
 
     | Unit or part | Becomes | Why |
     |---|---|---|
-    | `session` | Session | The header. `sessionId` names the conversation (`vscode::<sessionId>`, the file stem when absent), `creationDate` starts it (without one, the latest request's timestamp), and the workspace comes from the sibling `workspace.json`. The header is the whole session, so it is also where each tool call's final emission is learned. |
+    | `session` | Session | The header. `sessionId` names the conversation (`vscode::<sessionId>`, the file stem when absent), `creationDate` starts it (without one, the latest request's timestamp), and the workspace comes from the sibling `workspace.json`. The header is the whole session, so it is also where each tool call's final emission is learned; without a header, each emission is its own last. |
     | `request` | PromptRec, ResponseRec, then the tool records of its parts | One request is one user turn and the answer it drew. The prompt is keyed by `requestId`, the response by `responseId`, and usage comes from whole-turn model totals, current request counters, or the older `result.usage`. A request with no answer still gets an empty response. |
     | `part:text` | content (text block) | Answer prose: a part with no `kind` and a string `value`. All 29 answer parts in the corpus. |
     | `part:thinking` | content (thinking block) | Model reasoning with text. |
@@ -404,10 +364,7 @@ class VSCodeDecoder:
 
     def __init__(self, bundle: Bundle):
         self._path = Path(bundle.path)
-        # Learned from the header, for the whole session (see _session): each
-        # call's final emission, the calls already given a ToolCallRec, and the
-        # calls whose latest emission so far settled them.
-        self._final: dict[str, dict] = {}
+        self._last_emissions: dict[str, dict] | None = None
         self._calls: set[str] = set()
         self._settled: set[str] = set()
 
@@ -426,18 +383,12 @@ class VSCodeDecoder:
         session_id = _ident(session.get("sessionId")) or self._path.stem
         requests = session.get("requests")
         requests = requests if isinstance(requests, list) else []
-        # The reader replays the whole session before it yields this header, so
-        # the header can see every request. A call's last emission may sit in a
-        # later request than the one that made it, so its final state and input
-        # are a fact of the whole session.
-        self._final = {}
+        self._last_emissions = {}
         for request in requests:
             for part in _parts(request):
                 call_id = _invocation_id(part)
                 if call_id is not None:
-                    self._final[call_id] = part
-        # Without a creation date the session starts at its latest request, as
-        # it always has. The assembler would take the earliest instead.
+                    self._last_emissions[call_id] = part
         started = epoch_ms_to_iso(session.get("creationDate")) or epoch_ms_to_iso(_latest_timestamp(requests))
         return [
             Session(
@@ -446,6 +397,12 @@ class VSCodeDecoder:
                 workspace_path=_resolve_workspace(self._path),
             )
         ]
+
+    def _last_emission(self, call_id: str, part: dict) -> dict:
+        """The session's last emission of ``call_id``; ``part`` itself when no header has been decoded."""
+        if self._last_emissions is None:
+            return part
+        return self._last_emissions[call_id]
 
     def _request(self, request: dict) -> list[Record]:
         at = epoch_ms_to_iso(request.get("timestamp"))
@@ -473,13 +430,10 @@ class VSCodeDecoder:
                 content.append(ContentBlock(block_type="text", content={"text": part["value"]}))
             elif kind == "toolInvocationSerialized":
                 tool_parts.append(part)
-                # A call made by this request is marked where it sits in the answer,
-                # as a tool_use block (the shape codex_cli writes), so the answer's
-                # content keeps the position. Its ToolCallRec comes from _tool_records.
                 call_id = _invocation_id(part)
                 if call_id is not None and call_id not in self._calls and call_id not in marked:
                     marked.add(call_id)
-                    final = self._final.get(call_id, part)
+                    final = self._last_emission(call_id, part)
                     content.append(ContentBlock(block_type="tool_use", content={
                         "id": call_id, "name": _tool_name(final), "input": _tool_input(final),
                     }))
@@ -506,8 +460,6 @@ class VSCodeDecoder:
             model = next(iter(billed_models))
         attributes = {}
         if len(billed_models) > 1:
-            # One reply includes multiple models' charges. Preserve the writer's
-            # component rows while keeping its aggregate out of model billing.
             attributes[UNALLOCATED_MODEL_USAGE_ATTRIBUTE] = json.dumps(request["modelTotals"])
         elif billed_models and model not in billed_models:
             attributes[BILLED_MODEL_ATTRIBUTE] = next(iter(billed_models))
@@ -543,9 +495,7 @@ class VSCodeDecoder:
             if call_id is None:
                 out.append(Unknown(reason="tool-invocation:no-toolCallId"))
                 continue
-            # A request decoded without its session header (no SessionUnit before it)
-            # has no later emissions to wait for, so each one counts as final.
-            final = self._final.get(call_id, part)
+            final = self._last_emission(call_id, part)
             new_call = call_id not in self._calls
             if new_call:
                 self._calls.add(call_id)
@@ -560,8 +510,6 @@ class VSCodeDecoder:
                 out.append(ToolResultRec(at=None, call_id=call_id, result=result, status=status,
                                          final=final is part))
             elif call_id in self._settled:
-                # The call was settled and this emission reverts it. An empty result
-                # is what a pending call stores: storage keeps neither {} nor None.
                 self._settled.discard(call_id)
                 out.append(ToolResultRec(at=None, call_id=call_id, result={}, status="pending", final=False))
             elif not new_call:
@@ -671,8 +619,6 @@ def _request_usage(request: dict) -> tuple[set[str], Usage | None, dict[str, int
         if model is None or native is None or read is None or output is None:
             continue
         models.add(model)
-        # VS Code preserves the host's input convention. Apply the multi-provider
-        # rule per model before combining rows from potentially different hosts.
         inputs += cache_inclusive_input_tokens(HARNESS_SOURCE, native, {"cache_read_input_tokens": read}) or 0
         cached += read
         outputs += output
@@ -710,7 +656,6 @@ def _resolve_workspace(session_path: Path) -> str | None:
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None
 
-    # Valid JSON of another shape names no workspace (NOW-3).
     folder = data.get("folder") if isinstance(data, dict) else None
     if not isinstance(folder, str):
         return None

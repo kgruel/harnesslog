@@ -151,7 +151,6 @@ def _resolve(value: str, *, naive_tz: tzinfo) -> datetime:
 
 
 
-# A base64 data URI: the media type, then the payload after the comma
 _DATA_URI = re.compile(r"^data:([^;,]+);base64,")
 
 
@@ -287,6 +286,22 @@ def cache_inclusive_input_tokens(
     if source == "anthropic" or inputs < reads:
         inputs += reads
     return inputs + writes
+
+
+def stored_input_tokens(cache_inclusive: int | None, cache_writes: int | None) -> int | None:
+    """The native input count of an input that includes its cache writes: the inverse of
+    :func:`cache_inclusive_input_tokens` for a source whose input already counts its reads."""
+    if cache_inclusive is None:
+        return None
+    return cache_inclusive - (cache_writes or 0)
+
+
+def hide_from_text_search(block: ContentBlock, source: str) -> ContentBlock:
+    """``block`` as a ``meta_text`` block: its text moved off the indexed ``text`` key, ``source`` naming who injected it."""
+    fields = dict(block.content)
+    fields["meta_text"] = fields.pop("text", "")
+    fields["meta_source"] = source
+    return ContentBlock(block_type="meta_text", content=fields)
 
 
 

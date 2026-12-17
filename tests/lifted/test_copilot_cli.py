@@ -15,11 +15,17 @@ from siftd_shim import FIXTURES_DIR, SiftdModule, Source, adapt, default_locatio
 from harnesslog.assembly import AssemblyError
 from harnesslog.decoders import copilot_cli as _copilot_cli
 from harnesslog.records import Disposition, Ignored, Meta, Unknown
+from harnesslog.tree import SessionModelUsage
 
 copilot_cli = SiftdModule(_copilot_cli)
+DELEGATED_CLI_REPORT = SessionModelUsage(
+    "local-test", input_tokens=31, output_tokens=3, cache_read_tokens=16, cache_creation_tokens=0
+)
+RESUMED_CLI_REPORT = SessionModelUsage(
+    "local-test", input_tokens=35, output_tokens=6, cache_read_tokens=20, cache_creation_tokens=0
+)
 
 GOLDEN = FIXTURES_DIR / "adapters" / "copilot_cli"
-# The spawning call of the one real sub-agent in the local corpus (a `task` call).
 SPAWN_CALL = "toolu_01Xj5hydeGkf1X1sZDqEPmix"
 
 
@@ -96,7 +102,7 @@ class TestCopilotCliAdapter:
         p.write_text("\n".join([
             '{"type":"assistant.message","timestamp":"2024-01-03T00:00:00Z","data":{"content":"later"}}',
             '{"type":"user.message","timestamp":"2024-01-02T00:00:00Z","data":{"content":"earlier"}}'
-        ]) + "\n")  # harnesslog: a line exists once its newline is written (siftd read the unterminated tail)
+        ]) + "\n")
         conv = list(adapt(copilot_cli).parse(Source(kind="file", location=p)))[0]
         assert conv.started_at == "2024-01-02T00:00:00Z"
 
@@ -301,7 +307,6 @@ class TestAssembledShape:
         assert [(type(r), getattr(r, "at", None)) for r in notice] == [(Meta, "T9"), (Ignored, None)]
         future = decoder.decode(_event("some.future_event", "T7", {}))
         assert [(type(r), getattr(r, "at", None)) for r in future] == [(Meta, "T7"), (Unknown, None)]
-        # Every timed no-content event is stated the same way, whatever its type.
         assert [type(r) for r in decoder.decode(_event("assistant.turn_end", "T8", {}))] == [Meta, Ignored]
 
     def test_legacy_responses_without_receipts_have_unknown_usage(self):
@@ -339,15 +344,10 @@ def test_billed_calls_across_chunks_agents_and_resumes(tmp_path):
 
 
 def test_delegated_receipts_with_delayed_delivery(tmp_path):
-    # Reduced capture from Copilot CLI v1.0.117, using a deterministic local
-    # provider and the built-in task tool. The CLI reported 31 input (16
-    # cached) and 3 output. All three API calls have different provider IDs.
     rows = [json.loads(line) for line in (FIXTURES_DIR / "copilot_cli_delegated_receipts.jsonl").read_text().splitlines()]
     expected = [(13, 3), (9, 0), (9, 0)]
     for delayed in (False, True):
         if delayed:
-            # Replay the same observations across a turn boundary. Older envelopes
-            # can omit the child agent ID, but its API call ID remains unique.
             receipts = [r for r in rows if r["type"] == "session.usage_record"]
             rows = [r for r in rows if r["type"] != "session.usage_record"] + receipts
             child = next(r for r in receipts if "agentId" in r)
@@ -356,6 +356,12 @@ def test_delegated_receipts_with_delayed_delivery(tmp_path):
         responses = [r for prompt in conv.prompts for r in prompt.responses]
         assert [(r.usage.input_tokens, r.usage.output_tokens) if r.usage else None for r in responses] == expected
         assert [r.attributes["cache_read_input_tokens"] for r in responses] == ["8", "4", "4"]
+        assert sum(r.usage.input_tokens for r in responses) == DELEGATED_CLI_REPORT.input_tokens
+        assert sum(int(r.attributes["cache_read_input_tokens"]) for r in responses) == (
+            DELEGATED_CLI_REPORT.cache_read_tokens
+        )
+        assert sum(r.usage.output_tokens for r in responses) == DELEGATED_CLI_REPORT.output_tokens
+        assert conv.session_usage == [DELEGATED_CLI_REPORT]
 
 
 def test_receipt_fallback_counts_only_identifiable_replays(tmp_path):
@@ -369,7 +375,6 @@ def test_receipt_fallback_counts_only_identifiable_replays(tmp_path):
     rows = [_start(), _event("user.message", "T", {"content": "hello"}), message("first", "child"),
             receipt("child", id="a"), receipt("child", id="a"), receipt("child", id="b"),
             receipt("child"), receipt("child")]
-    # Four billable observations. Only a repeated envelope ID establishes replay.
     assert _only(_write(tmp_path, rows)).prompts[0].responses[0].usage.input_tokens == 4 * 7
     rows += [_event("assistant.turn_start", "T", agentId="child"), message("second", "child"),
              _event("assistant.turn_start", "T", agentId="child"), receipt("child"), receipt(), receipt("another-child")]
@@ -380,21 +385,15 @@ def test_receipt_fallback_counts_only_identifiable_replays(tmp_path):
 
 
 def test_session_accounting_survives_shutdown_resume_and_unjoinable_receipts(tmp_path):
-    from harnesslog.tree import SessionModelUsage
-
-    # Real v1.0.117 local-provider capture. The third successful API response
-    # lacks a provider ID. The CLI reported 35 input (20 cached) and 6 output.
     path = FIXTURES_DIR / "copilot_cli_resumed_accounting.jsonl"
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     first_close, last_close = [i for i, r in enumerate(rows) if r["type"] == "session.shutdown"]
     first_receipt = next(r for r in rows if r["type"] == "session.usage_record")
     first_total = SessionModelUsage("local-test", 22, 3, 12, 0)
-    last_total = SessionModelUsage("local-test", 35, 6, 20, 0)
 
     assert _only(_write(tmp_path, [rows[0], rows[first_close]])).session_usage == [first_total]
     assert _only(_write(tmp_path, rows[:first_close])).session_usage == [first_total]
     assert _only(_write(tmp_path, rows[:first_close + 1])).session_usage == [first_total]
-    # Replay the first closed snapshot under its documented checkpoint shape.
     checkpoint = _event("session.usage_checkpoint", rows[first_close]["timestamp"], {
         "accountingSnapshot": {"modelMetrics": rows[first_close]["data"]["modelMetrics"]},
         "usageAccountingWatermarks": rows[first_close]["data"]["usageAccountingWatermarks"],
@@ -402,20 +401,16 @@ def test_session_accounting_survives_shutdown_resume_and_unjoinable_receipts(tmp
     for stream in (rows, rows[:last_close], [rows[0], checkpoint, first_receipt, *rows[first_close + 1:last_close]],
                    [*rows, checkpoint]):
         conversation = _only(_write(tmp_path, stream))
-        assert conversation.session_usage == [last_total]
+        assert conversation.session_usage == [RESUMED_CLI_REPORT]
         assert conversation.prompts[-1].responses[-1].usage is None
 
 
 def test_session_accounting_respects_source_watermarks_and_tool_request_ids(tmp_path):
-    from harnesslog.tree import SessionModelUsage
-
     def receipt(source, seq, model, **counts):
         return _event("session.usage_record", "T", {"usage": {
             "model": model, "accounting": {"sourceSessionId": source, "sequence": seq}, **counts,
         }})
 
-    # Source A/3 and B/1 were delivered before a delayed checkpoint covering
-    # only A/1. A tool redelivery can also acquire a newer source sequence.
     def tool(request, seq, inputs, output):
         return _event("tool.execution_complete", "T", {"toolCallId": request, "toolUsage": {
             "model": "tool", "requestId": request, "accounting": {"sourceSessionId": "A", "sequence": seq},
@@ -437,8 +432,6 @@ def test_session_accounting_respects_source_watermarks_and_tool_request_ids(tmp_
 
 
 def test_legacy_unmarked_model_snapshot_and_newer_or_replayed_events(tmp_path):
-    from harnesslog.tree import SessionModelUsage
-
     def close(at, tokens):
         return _event("session.shutdown", at, {"modelMetrics": {"m": {"usage": {"inputTokens": tokens}}}})
 
@@ -449,8 +442,6 @@ def test_legacy_unmarked_model_snapshot_and_newer_or_replayed_events(tmp_path):
     rows = [_start(), receipt(first, 10), close(second, 10), close(first, 4), receipt(first, 4), receipt(second, 2)]
     assert _only(_write(tmp_path, rows)).session_usage == [SessionModelUsage("m", 12)]
 
-    # A newer snapshot with no watermarks still subsumes operations already
-    # covered by the previous one. A genuinely new sequence after it counts.
     marked = close(first, 13)
     marked["data"]["usageAccountingWatermarks"] = {"p": 1}
     marked["data"]["toolUsageRequestIds"] = ["old-tool"]

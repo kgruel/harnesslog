@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 class ContentBlock:
     """A content block within a prompt or response."""
     block_type: str
-    content: dict  # raw dict, storage layer serializes to JSON
+    content: dict
 
 
 @dataclass
@@ -74,17 +74,7 @@ class ToolCall:
     status: str = "pending"
     external_id: str | None = None
     timestamp: str | None = None
-    # Key/value attributes, persisted to the polymorphic `attributes` table
-    # (mirrors Conversation.attributes / Response.attributes). Convention:
-    # adapters whose tools have background/async semantics (a call starts,
-    # and its real result/relationship arrives later via a separately
-    # correlated event or poll) set attributes["background_task_id"] to the
-    # same value on every ToolCall belonging to that operation — e.g. Claude
-    # Code's Bash(run_in_background) + its later BashOutput polls, or
-    # Antigravity's backgrounded RUN_COMMAND. See claude_code.py/
-    # antigravity_cli.py for the two current examples.
     attributes: dict[str, str] = field(default_factory=dict)
-    # Recorded position among the conversation's events; see Prompt.sequence.
     sequence: int | None = None
 
 
@@ -109,9 +99,6 @@ class Prompt:
     content: list[ContentBlock] = field(default_factory=list)
     responses: list[Response] = field(default_factory=list)
     external_id: str | None = None
-    # Position in the order the conversation recorded its events, stored as
-    # ``events.sequence``. Set by the assembler on every event; a version-1
-    # adapter sets none, and storage numbers its tree walk instead.
     sequence: int | None = None
 
 
@@ -156,35 +143,14 @@ class Conversation:
     prompts: list[Prompt] = field(default_factory=list)
     # Keyword-only: v1 adapters construct Conversation positionally through
     # `prompts`, so a new field must not take a positional slot.
-    # Responses that arrived before any prompt (a forked sub-agent's inherited
-    # history, an unwritten opening turn). Stored with no parent event.
     preamble: list[Response] = field(default_factory=list, kw_only=True)
     session_usage: list[SessionModelUsage] = field(default_factory=list, kw_only=True)
     workspace_path: str | None = None
     branch: str | None = None
     ended_at: str | None = None
-    # Conversation-level key/value attributes, persisted to the polymorphic
-    # `attributes` table (mirrors Response.attributes). Adapters populate this
-    # with derived facts that have no first-class column — e.g. the Claude Code
-    # sub-agent type/description read from the agent-<id>.meta.json sidecar.
     attributes: dict[str, str] = field(default_factory=dict)
-    # external_ids this conversation was stored under before its adapter re-keyed
-    # it (e.g. a sessionId shared by several chat files). Ingest adopts a stored
-    # row under one of these only when the row holds this conversation's
-    # transcript (ingestion/orchestration.py, _holds_transcript_of). A superseded
-    # key alone never claims a row.
     superseded_external_ids: tuple[str, ...] = ()
-    # external_ids this conversation was stored under that are another
-    # conversation's own id too: a forked codex file a previous release named by
-    # the parent id it restates. Containment cannot tell the fork's row from the
-    # parent's (a fork holds its parent's prompts), so ingest adopts a row under
-    # one only when the row is also a read of this source: it begins when this
-    # conversation begins.
     inherited_external_ids: tuple[str, ...] = ()
-    # The conversations this one belongs to and continues: at most one per
-    # relation (where it ran, CONTAINMENT_KINDS; what it continues, the rest).
-    # Persisted as conversation_links rows, resolved against
-    # conversations.external_id at read time.
     lineage: tuple[Lineage, ...] = ()
 
     @property

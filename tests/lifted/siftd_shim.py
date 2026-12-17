@@ -85,7 +85,7 @@ class SiftdModule:
     def __init__(self, module: ModuleType) -> None:
         object.__setattr__(self, "_module", module)
 
-    def __setattr__(self, name, value) -> None:  # monkeypatch.setattr reaches the module
+    def __setattr__(self, name, value) -> None:
         setattr(self._module, name, value)
 
     def __delattr__(self, name) -> None:

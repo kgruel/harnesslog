@@ -30,6 +30,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePath
+from typing import NamedTuple
 
 from harnesslog._lift import decode_text, local_to_utc, to_utc
 from harnesslog.harness import Bundle, Harness
@@ -40,18 +41,14 @@ from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 NAME = "aider"
 DEFAULT_LOCATIONS = ["~/.aider"]
 
-# Harness metadata
-HARNESS_SOURCE = "multi"  # aider supports multiple LLM providers
+HARNESS_SOURCE = "multi"
 HARNESS_LOG_FORMAT = "markdown"
 HARNESS_DISPLAY_NAME = "Aider"
 
-# No structured tool names in aider's markdown format
 TOOL_ALIASES: dict[str, str] = {}
 
-# Regex for session headers: # aider chat started at 2025-07-15 14:32:01
 _SESSION_RE = re.compile(r"^# aider chat started at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
 
-# Regex for token lines: > Tokens: 4.5k sent, 1.2k received. Cost: $0.02
 _COST_RE = re.compile(
     r"Tokens:\s*([\d.,]+[kKmM]?)\s*sent,\s*([\d.,]+[kKmM]?)\s*received\."
     r"(?:\s*Cost:\s*\$([\d.,]+))?"
@@ -75,6 +72,20 @@ class _Unit:
     next_stamp: str | None = None
 
 
+class _TokenCounts(NamedTuple):
+    sent: int
+    received: int
+    cost: str | None
+
+
+@dataclass(frozen=True)
+class _TokensUnit:
+    """A ``> `` token line, parsed once: one API call's counts and its stated cost."""
+
+    counts: _TokenCounts
+    line: int = 0
+
+
 def discover(locations=None) -> Iterator[Path]:
     """Every aider chat history file.
 
@@ -86,7 +97,6 @@ def discover(locations=None) -> Iterator[Path]:
         base = Path(location).expanduser()
         if not base.exists():
             continue
-        # analytics.jsonl skipped — ingestion deferred until schema is documented upstream
         yield from base.glob("**/.aider.chat.history.md")
 
 
@@ -95,7 +105,7 @@ def can_handle(path: Path) -> bool:
     return path.name == ".aider.chat.history.md"
 
 
-def read(bundle: Bundle) -> Iterator[tuple[Line | None, _Unit]]:
+def read(bundle: Bundle) -> Iterator[tuple[Line | None, _Unit | _TokensUnit]]:
     """Each unit with the line it starts on (see :func:`read_aider`).
 
     :func:`read_aider` numbers the lines of the file's text, which reads a lone
@@ -111,7 +121,7 @@ def read(bundle: Bundle) -> Iterator[tuple[Line | None, _Unit]]:
         yield (in_line[unit.line - 1] if 0 < unit.line <= len(in_line) else None), unit
 
 
-def read_aider(bundle: Bundle) -> Iterator[_Unit]:
+def read_aider(bundle: Bundle) -> Iterator[_Unit | _TokensUnit]:
     """Yield the file's markdown constructs as units, in file order.
 
     Blank text is no unit: a run of blank lines separates blocks and is not
@@ -146,7 +156,7 @@ def read_aider(bundle: Bundle) -> Iterator[_Unit]:
         yield from _body_units(lines[first + 1 : end], first + 2)
 
 
-def _body_units(lines: list[str], first: int) -> list[_Unit]:
+def _body_units(lines: list[str], first: int) -> list[_Unit | _TokensUnit]:
     """The units of one session's body, classified by line prefix.
 
     ``#### `` lines are user text, ``> `` lines are aider's own output, and any
@@ -154,7 +164,7 @@ def _body_units(lines: list[str], first: int) -> list[_Unit]:
     line that is a token line is a unit of its own, so its counts are never
     mixed into the output text around it.
     """
-    units: list[_Unit] = []
+    units: list[_Unit | _TokensUnit] = []
     kind: str | None = None
     buffer: list[str] = []
     start = first
@@ -172,10 +182,10 @@ def _body_units(lines: list[str], first: int) -> list[_Unit]:
             role, piece = "user", line[5:]
         elif line.startswith("> "):
             piece = line[2:]
-            if _token_counts(piece) is not None:
+            if (counts := _token_counts(piece)) is not None:
                 close()
                 kind, buffer = None, []
-                units.append(_Unit("tokens", text=piece, line=number))
+                units.append(_TokensUnit(counts, line=number))
                 continue
             role = "tool"
         else:
@@ -223,7 +233,9 @@ class AiderDecoder:
         self._turns = 0
         self._turn: str | None = None
 
-    def decode(self, unit: _Unit) -> list[Record]:
+    def decode(self, unit: _Unit | _TokensUnit) -> list[Record]:
+        if isinstance(unit, _TokensUnit):
+            return self._tokens(unit.counts)
         kind = unit.kind
         if kind == "session":
             return [self._session(unit)]
@@ -237,19 +249,15 @@ class AiderDecoder:
             if self._turn is None:
                 return self._new_turn([block])
             return [ResponseRec(at=None, key=self._turn, content=[block])]
-        if kind == "tokens":
-            return self._tokens(unit.text)
         if kind == "outside":
             return [Ignored(reason="outside:before-first-session")]
         return [Unknown(reason=f"unit:{kind}")]
-
-    # -- decoding state --
 
     def _session(self, unit: _Unit) -> Session:
         stamp = unit.stamp or ""
         self._stamps[stamp] += 1
         ordinal = self._stamps[stamp]
-        self._turn = None  # a turn never continues into the next session
+        self._turn = None
         return Session(
             external_id=_external_id(self._digest, stamp, ordinal),
             started_at=local_to_utc(stamp, tz=self._tz),
@@ -263,10 +271,7 @@ class AiderDecoder:
         self._turn = f"turn:{self._turns}"
         return [ResponseRec(at=None, key=self._turn, content=content)]
 
-    def _tokens(self, text: str) -> list[Record]:
-        counts = _token_counts(text)
-        if counts is None:  # the reader only yields token units it has counted
-            return [Unknown(reason="tokens:unparsed")]
+    def _tokens(self, counts: _TokenCounts) -> list[Record]:
         sent, received, cost = counts
         out: list[Record] = []
         if self._turn is None:
@@ -295,7 +300,7 @@ def _valid_stamp(value: str) -> bool:
     return True
 
 
-def _token_counts(text: str) -> tuple[int, int, str | None] | None:
+def _token_counts(text: str) -> _TokenCounts | None:
     """(sent, received, stated message cost) for a token line, or None when the text is not one."""
     match = _COST_RE.search(text)
     if match is None:
@@ -304,7 +309,7 @@ def _token_counts(text: str) -> tuple[int, int, str | None] | None:
     received = _parse_token_count(match.group(2))
     if sent is None or received is None:
         return None
-    return sent, received, match.group(3)
+    return _TokenCounts(sent, received, match.group(3))
 
 
 def _parse_token_count(s: str) -> int | None:

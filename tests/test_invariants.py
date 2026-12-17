@@ -9,9 +9,10 @@ import random
 import subprocess
 from collections import Counter
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
-from conftest import BY_NAME, GOLDEN_DIR, ROOT, golden_bundle, golden_cases
+from conftest import BY_NAME, GOLDEN_ROOT, ROOT, golden_cases
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -59,8 +60,8 @@ OUT_OF_STEP_ORDER = {
 
 
 @pytest.mark.parametrize("name,case", TAIL_CASES)
-def test_chunking_independence(name, case, tmp_path, at_root):
-    full = golden_bundle(name, case, tmp_path)
+def test_chunking_independence(name, case, golden_bundle):
+    full = golden_bundle(name, case)
     whole = list(records(full))
     n = len(full.lines)
     splits = [[], list(range(1, n))]
@@ -73,9 +74,9 @@ def test_chunking_independence(name, case, tmp_path, at_root):
         assert same, f"split at {cuts}"
 
 
-def test_the_out_of_step_order_allowlist_is_still_needed(tmp_path, at_root):
+def test_the_out_of_step_order_allowlist_is_still_needed(golden_bundle):
     for name, case in OUT_OF_STEP_ORDER:
-        full = golden_bundle(name, case, tmp_path)
+        full = golden_bundle(name, case)
         assert _chunked(full, list(range(1, len(full.lines)))) != list(records(full))
 
 
@@ -83,8 +84,8 @@ NOT_APPEND_STABLE = {"aider", "antigravity_cli"}
 
 
 @pytest.mark.parametrize("name,case", LINE_CASES)
-def test_append_stability(name, case, tmp_path, at_root):
-    full = golden_bundle(name, case, tmp_path)
+def test_append_stability(name, case, golden_bundle):
+    full = golden_bundle(name, case)
     whole = [item for item in records(full) if item[0].part == "unit"]
     unstable = [size for size in _boundaries(full)
                 if [i for i in records(_prefix(full, size)) if i[0].part == "unit"] != whole[: len([i for i in records(_prefix(full, size)) if i[0].part == "unit"])]]
@@ -92,13 +93,13 @@ def test_append_stability(name, case, tmp_path, at_root):
         assert not unstable
 
 
-def test_the_append_stability_allowlist_is_still_needed(tmp_path, at_root):
+def test_the_append_stability_allowlist_is_still_needed(golden_bundle):
     for name in NOT_APPEND_STABLE:
         found = False
         for n, case in LINE_CASES:
             if n != name:
                 continue
-            full = golden_bundle(n, case, tmp_path)
+            full = golden_bundle(n, case)
             whole = [item for item in records(full) if item[0].part == "unit"]
             for size in _boundaries(full):
                 prefix = [item for item in records(_prefix(full, size)) if item[0].part == "unit"]
@@ -106,22 +107,26 @@ def test_the_append_stability_allowlist_is_still_needed(tmp_path, at_root):
         assert found, f"{name} is append-stable over its goldens; remove it from NOT_APPEND_STABLE"
 
 
-#: Per harness: (Harness.version, sha256 of its goldens' expected outputs).
+class Pin(NamedTuple):
+    version: int
+    goldens_sha256: str
+
+
 PINS = {
-    "aider": (2, "1a469af1354230c881822011f4f2b14974c7aa61422dff5efb3211c79c1e0789"),
-    "antigravity_cli": (2, "374ebdccbd1d269f4f9361e4e5dce92779804c941da37aa726233feed4afb026"),
-    "claude_code": (2, "7bfec14fc31b191ec12a4f48d64ebac339e7af0c185e42c5c82878dd67e571c3"),
-    "codex_cli": (2, "f50721a441569c78693415ebd055b266796ded93c7138b2a2960a94eff42518c"),
-    "copilot_cli": (2, "ff6271745b05ae823d0bb426e8d09d7c2ab6fb6d9e72c44dd81fb444d5116b29"),
-    "opencode": (2, "7b5b2a598bb3d1b2171df90f1e363b5debc4ba2a5d0fb1cd69dbb6b44f09ec4d"),
-    "pi_agent": (2, "d97f5482122c8a55ed54c2d98d0a9a7bee20d26f8793ebdaa808cb84817a1a8a"),
-    "vscode": (2, "b4b59271cda3bade158f0424bf0da0298dc098750733c2d7d4cc40d737385206"),
+    "aider": Pin(version=2, goldens_sha256="1a469af1354230c881822011f4f2b14974c7aa61422dff5efb3211c79c1e0789"),
+    "antigravity_cli": Pin(version=2, goldens_sha256="374ebdccbd1d269f4f9361e4e5dce92779804c941da37aa726233feed4afb026"),
+    "claude_code": Pin(version=2, goldens_sha256="7bfec14fc31b191ec12a4f48d64ebac339e7af0c185e42c5c82878dd67e571c3"),
+    "codex_cli": Pin(version=2, goldens_sha256="f50721a441569c78693415ebd055b266796ded93c7138b2a2960a94eff42518c"),
+    "copilot_cli": Pin(version=2, goldens_sha256="ff6271745b05ae823d0bb426e8d09d7c2ab6fb6d9e72c44dd81fb444d5116b29"),
+    "opencode": Pin(version=2, goldens_sha256="7b5b2a598bb3d1b2171df90f1e363b5debc4ba2a5d0fb1cd69dbb6b44f09ec4d"),
+    "pi_agent": Pin(version=2, goldens_sha256="d97f5482122c8a55ed54c2d98d0a9a7bee20d26f8793ebdaa808cb84817a1a8a"),
+    "vscode": Pin(version=2, goldens_sha256="b4b59271cda3bade158f0424bf0da0298dc098750733c2d7d4cc40d737385206"),
 }
 
 
 def golden_digest(name: str) -> str:
     digest = hashlib.sha256()
-    for case_dir in sorted((ROOT / GOLDEN_DIR / name).iterdir()):
+    for case_dir in sorted((GOLDEN_ROOT / name).iterdir()):
         expected = case_dir / "expected.json"
         if expected.exists():
             digest.update(case_dir.name.encode() + b"\0" + expected.read_bytes() + b"\0")
@@ -130,7 +135,7 @@ def golden_digest(name: str) -> str:
 
 @pytest.mark.parametrize("name", sorted(BY_NAME))
 def test_version_pinning(name):
-    assert (BY_NAME[name].version, golden_digest(name)) == PINS[name]
+    assert Pin(BY_NAME[name].version, golden_digest(name)) == PINS[name]
 
 
 def test_the_package_version_is_the_project_version():
@@ -142,7 +147,7 @@ def test_the_package_version_is_the_project_version():
     assert harnesslog.__version__ == tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 
 
-Pins = dict[str, tuple[int, str]]
+Pins = dict[str, Pin]
 
 
 def stale_pins(released: Pins, current: Pins) -> list[str]:
@@ -153,8 +158,8 @@ def stale_pins(released: Pins, current: Pins) -> list[str]:
     """
     stale = []
     for name in sorted(released.keys() & current.keys()):
-        (was, old), (now, new) = released[name], current[name]
-        if now < was or (new != old and now == was):
+        was, now = released[name], current[name]
+        if now.version < was.version or (now.goldens_sha256 != was.goldens_sha256 and now.version == was.version):
             stale.append(name)
     return stale
 
@@ -183,8 +188,18 @@ def released_pins(root: Path = ROOT) -> tuple[str, Pins]:
     assert source.returncode == 0, source.stderr
     for node in ast.parse(source.stdout).body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "PINS" for t in node.targets):
-            return tag, ast.literal_eval(node.value)
+            assert isinstance(node.value, ast.Dict)
+            return tag, {ast.literal_eval(k): _pin(v) for k, v in zip(node.value.keys, node.value.values, strict=True)
+                         if k is not None}
     raise AssertionError(f"{tag}:tests/test_invariants.py has no PINS")
+
+
+def _pin(node: ast.expr) -> Pin:
+    """A released pin: a ``Pin(...)`` call, or the plain tuple an older release wrote."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Pin":
+        return Pin(*map(ast.literal_eval, node.args),
+                   **{k.arg: ast.literal_eval(k.value) for k in node.keywords if k.arg is not None})
+    return Pin(*ast.literal_eval(node))
 
 
 def test_golden_output_changes_only_with_a_version_bump_since_the_last_release():
@@ -204,13 +219,13 @@ def _release(repo: Path, pins: Pins, tag: str) -> None:
 def test_a_release_commit_compares_its_pins_with_the_release_before_it(tmp_path):
     """publish.yml runs CI on the commit it tags: HEAD's own tag would compare PINS with itself."""
     assert _git("init", "-q", cwd=tmp_path).returncode == 0
-    _release(tmp_path, {"aider": (1, "aaaa")}, "v0.1.0")
-    _release(tmp_path, {"aider": (1, "bbbb")}, "v0.2.0")
-    assert released_pins(tmp_path) == ("v0.1.0", {"aider": (1, "aaaa")})
+    _release(tmp_path, {"aider": Pin(version=1, goldens_sha256="aaaa")}, "v0.1.0")
+    _release(tmp_path, {"aider": Pin(version=1, goldens_sha256="bbbb")}, "v0.2.0")
+    assert released_pins(tmp_path) == ("v0.1.0", {"aider": Pin(version=1, goldens_sha256="aaaa")})
 
 
 _digests = st.text("0123456789abcdef", min_size=4, max_size=4)
-_pins = st.dictionaries(st.sampled_from(sorted(PINS)), st.tuples(st.integers(1, 5), _digests), min_size=1)
+_pins = st.dictionaries(st.sampled_from(sorted(PINS)), st.builds(Pin, st.integers(1, 5), _digests), min_size=1)
 
 
 @given(_pins, st.data())
@@ -218,7 +233,7 @@ def test_a_golden_change_without_a_version_bump_is_stale(released, data):
     name = data.draw(st.sampled_from(sorted(released)))
     version, digest = released[name]
     moved = data.draw(_digests.filter(lambda d: d != digest))
-    assert stale_pins(released, {**released, name: (version, moved)}) == [name]
+    assert stale_pins(released, {**released, name: Pin(version, moved)}) == [name]
 
 
 @given(_pins, st.data())
@@ -226,14 +241,14 @@ def test_a_version_that_goes_down_is_stale(released, data):
     name = data.draw(st.sampled_from(sorted(released)))
     version, digest = released[name]
     lower = data.draw(st.integers(0, version - 1))
-    assert stale_pins(released, {**released, name: (lower, digest)}) == [name]
+    assert stale_pins(released, {**released, name: Pin(lower, digest)}) == [name]
 
 
 @given(_pins, st.data())
 def test_an_unchanged_digest_or_a_higher_version_is_not_stale(released, data):
     current = {
-        name: (version + data.draw(st.integers(0, 2)), digest)
-        if data.draw(st.booleans()) else (version + data.draw(st.integers(1, 2)), data.draw(_digests))
+        name: Pin(version + data.draw(st.integers(0, 2)), digest)
+        if data.draw(st.booleans()) else Pin(version + data.draw(st.integers(1, 2)), data.draw(_digests))
         for name, (version, digest) in released.items()
     }
     assert stale_pins(released, current) == []
@@ -244,8 +259,8 @@ CONVERTED_TIMES = {"aider", "opencode", "vscode"}
 
 
 @pytest.mark.parametrize("name,case", [(n, c) for n, c in LINE_CASES if n not in CONVERTED_TIMES])
-def test_a_record_keeps_the_sources_timestamp_digits(name, case, tmp_path, at_root):
-    full = golden_bundle(name, case, tmp_path)
+def test_a_record_keeps_the_sources_timestamp_digits(name, case, golden_bundle):
+    full = golden_bundle(name, case)
     seen: Counter[str] = Counter()
     for at, rec, line in records(full):
         for field in TIME_FIELDS:

@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path, PurePath
 
-from harnesslog._lift import discover_files, json_integer, parse_block, parse_json_args
+from harnesslog._lift import discover_files, hide_from_text_search, json_integer, parse_block, parse_json_args
 from harnesslog.assembly import read_jsonl
 from harnesslog.harness import Bundle, Harness, SessionKey
 from harnesslog.records import (
@@ -31,12 +31,10 @@ from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 NAME = "codex_cli"
 DEFAULT_LOCATIONS = ["~/.codex/sessions"]
 
-# Harness metadata
 HARNESS_SOURCE = "openai"
 HARNESS_LOG_FORMAT = "jsonl"
 HARNESS_DISPLAY_NAME = "Codex CLI"
 
-# Raw tool name → canonical tool name
 TOOL_ALIASES: dict[str, str] = {
     "shell_command": "shell.execute",
     "exec_command": "shell.execute",
@@ -48,11 +46,6 @@ TOOL_ALIASES: dict[str, str] = {
     "write_stdin": "shell.stdin",
 }
 
-# Harness-authored user messages: context the harness sends the model, not text a
-# person typed. A user message is injected when its first text block opens with one
-# of these markers (the marker is kept as the block's ``meta_source``). Corpus: 1,887
-# of 4,232 user messages, 44.6%. Automated prompts (``# Task``, review briefs) are
-# left as text: a person or a skill wrote them, and they are not harness context.
 _INJECTED_MARKERS: dict[str, str] = {
     "# AGENTS.md instructions": "AGENTS.md",
     "<environment_context>": "environment_context",
@@ -62,16 +55,10 @@ _INJECTED_MARKERS: dict[str, str] = {
     "<turn_aborted>": "turn_aborted",
 }
 
-# Usage a token_count reports under attributes, not as first-class Usage fields.
-# Both cache names carry the cached-input count, as they always have.
 _CACHE_ATTRIBUTE_KEYS = ("cached_input_tokens", "cache_read_input_tokens")
 
-# Duration keys a task_complete carries, stored on the latest response.
 _TASK_DURATION_KEYS = ("duration_ms", "time_to_first_token_ms")
 
-# Record types that are not conversation content. Each is Ignored by name; the
-# docstring of CodexDecoder says why, and tests/lifted/test_codex_cli.py keeps
-# that table and these sets equal.
 _IGNORED_TOP_TYPES = frozenset({
     "token_usage_record",
     "inter_agent_communication_metadata",
@@ -111,7 +98,6 @@ def discover(locations=None) -> Iterator[Path]:
     yield from discover_files(locations, DEFAULT_LOCATIONS, ["**/*.jsonl"])
 
 
-# A rollout is named rollout-<local time>-<session id>.jsonl; the id is a UUID.
 _ROLLOUT = re.compile(r"rollout-.*-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 
 
@@ -125,18 +111,13 @@ def can_handle(path: Path) -> bool:
     """Return True if this harness can decode the file at ``path``."""
     if path.suffix != ".jsonl":
         return False
-    # Check if file is under Codex CLI's sessions directory
-    # Accept paths like ~/.codex/sessions/... or any path with "sessions" component
     path_str = str(path)
-    # Pi's sessions directory is also named "sessions" (NOW-4).
     if any(path.parts[i:i + 3] == (".pi", "agent", "sessions") for i in range(len(path.parts))):
         return False
-    # Check actual location
     for loc in DEFAULT_LOCATIONS:
         loc_expanded = str(Path(loc).expanduser())
         if loc_expanded in path_str:
             return True
-    # Also accept if "sessions" is a path component (for tests/mock paths)
     if "sessions" in path.parts:
         return True
     return False
@@ -224,12 +205,12 @@ class CodexDecoder:
         self._units = 0
         self._first_at: str | None = None
         self._last_at: str | None = None
-        self._session_id: str | None = None  # the first session_meta's id
-        self._restated_id: str | None = None  # the last session_meta's id, when it differs
-        self._stated_session = False  # a session_meta has been seen
+        self._session_id: str | None = None
+        self._latest_restated_session_id: str | None = None
+        self._saw_session_meta = False
         self._cwd: str | None = None
-        self._responded = False  # any response item has been decoded
-        self._last_total: object = None  # cumulative total of the last counted token_count
+        self._saw_response_item = False
+        self._last_cumulative_total: object = None
 
     def decode(self, unit: dict) -> list[Record]:
         self._units += 1
@@ -265,8 +246,8 @@ class CodexDecoder:
         if not self._units:
             return []
         inherited = ()
-        if self._restated_id is not None and self._restated_id != self._session_id:
-            inherited = (f"{NAME}::{self._restated_id}",)
+        if self._latest_restated_session_id is not None and self._latest_restated_session_id != self._session_id:
+            inherited = (f"{NAME}::{self._latest_restated_session_id}",)
         return [
             Session(
                 external_id=self._external_id(),
@@ -279,16 +260,14 @@ class CodexDecoder:
     def _external_id(self) -> str:
         return f"{NAME}::{self._session_id or self._path.stem}"
 
-    # -- session and context --
-
     def _session_meta(self, unit: dict, at: str | None) -> list[Record]:
         payload = unit.get("payload")
         payload = payload if isinstance(payload, dict) else {}
         session_id = payload.get("id") or None
-        if self._stated_session:
-            self._restated_id = session_id
+        if self._saw_session_meta:
+            self._latest_restated_session_id = session_id
             return [Ignored(reason="session_meta/restated")]
-        self._stated_session = True
+        self._saw_session_meta = True
         self._session_id = session_id
         self._cwd = payload.get("cwd") or None
         out: list[Record] = [Meta(at=at, workspace_path=self._cwd)]
@@ -312,8 +291,6 @@ class CodexDecoder:
         if not model:
             return [Ignored(reason="turn_context/no-model")]
         return [Meta(at=at, model=str(model))]
-
-    # -- response items --
 
     def _response_item(self, payload: dict, at: str | None) -> list[Record]:
         item = payload.get("type")
@@ -342,7 +319,8 @@ class CodexDecoder:
             content = _content(payload.get("content"))
             injected = _injected_marker(content)
             if injected is not None:
-                content = [_as_meta_text(block, injected) for block in content]
+                content = [hide_from_text_search(block, injected) if block.block_type == "text" else block
+                           for block in content]
             return [PromptRec(at=at, content=content)]
         if role == "assistant":
             return [self._response(at, _item_key(payload), _content(payload.get("content")))]
@@ -371,17 +349,15 @@ class CodexDecoder:
 
     def _response(self, at: str | None, key: str | None, content: list[ContentBlock]) -> ResponseRec:
         """One response item. Unkeyed when the file states no id: the assembler opens it as its own."""
-        self._responded = True
+        self._saw_response_item = True
         return ResponseRec(at=at, key=key, content=content)
-
-    # -- events --
 
     def _event(self, payload: dict, at: str | None) -> list[Record]:
         event = payload.get("type")
         if event == "token_count":
             return self._token_count(payload, at)
         if event == "task_complete":
-            if not self._responded:
+            if not self._saw_response_item:
                 return [Ignored(reason="event_msg/task_complete:no-response")]
             attributes = {key: str(payload[key]) for key in _TASK_DURATION_KEYS if payload.get(key) is not None}
             if not attributes:
@@ -397,13 +373,12 @@ class CodexDecoder:
             return [Ignored(reason="event_msg/token_count:no-info")]
         last = info.get("last_token_usage")
         if not isinstance(last, dict) or not last:
-            # A total with no call behind it is not a call, so it does not move the watermark.
             return [Ignored(reason="event_msg/token_count:no-last-usage")]
         total = info.get("total_token_usage")
         if total is not None:
-            if total == self._last_total:
+            if total == self._last_cumulative_total:
                 return [Ignored(reason="event_msg/token_count:re-emitted")]
-            self._last_total = total
+            self._last_cumulative_total = total
         input_tokens = json_integer(last.get("input_tokens"))
         output_tokens = json_integer(last.get("output_tokens"))
         if input_tokens is None and output_tokens is None:
@@ -444,7 +419,6 @@ def _content(blocks) -> list[ContentBlock]:
         elif isinstance(block, dict) and block.get("type") in ("input_text", "output_text"):
             out.append(ContentBlock(block_type="text", content={"text": block.get("text", "")}))
         elif isinstance(block, dict):
-            # Binary content (an input_image's base64) is filtered here, as the other adapters do.
             out.append(parse_block(block))
         else:
             out.append(ContentBlock(block_type="unknown", content={"value": block}))
@@ -465,16 +439,6 @@ def _injected_marker(content: list[ContentBlock]) -> str | None:
                     return marker
             return None
     return None
-
-
-def _as_meta_text(block: ContentBlock, marker: str) -> ContentBlock:
-    """Move an injected block's text off the indexed ``text`` key onto ``meta_text``."""
-    if block.block_type != "text":
-        return block
-    fields = dict(block.content)
-    fields["meta_text"] = fields.pop("text", "")
-    fields["meta_source"] = marker
-    return ContentBlock(block_type="meta_text", content=fields)
 
 
 def _reasoning_summary_texts(payload: dict) -> list[str]:

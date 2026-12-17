@@ -6,7 +6,9 @@ exactly its expected conversations, compared as siftd compares them.
 """
 
 import pytest
-from conftest import assemble_golden, canonical, golden_cases, golden_expected
+from conftest import canonical, golden_cases, golden_expected
+
+from harnesslog import assemble
 
 
 def test_all_48_cases_are_present():
@@ -14,6 +16,6 @@ def test_all_48_cases_are_present():
 
 
 @pytest.mark.parametrize("name,case", golden_cases())
-def test_golden(name, case, tmp_path, at_root):
-    assembly = assemble_golden(name, case, tmp_path)
+def test_golden(name, case, golden_bundle):
+    assembly = assemble(golden_bundle(name, case))
     assert canonical(assembly.conversations) == golden_expected(name, case)

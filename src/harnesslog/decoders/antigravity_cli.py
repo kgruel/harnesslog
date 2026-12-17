@@ -95,12 +95,10 @@ if TYPE_CHECKING:
 NAME = "antigravity_cli"
 DEFAULT_LOCATIONS = ["~/.gemini/antigravity-cli"]
 
-# Harness metadata
 HARNESS_SOURCE = "google"
 HARNESS_LOG_FORMAT = "jsonl"
 HARNESS_DISPLAY_NAME = "Antigravity CLI"
 
-# Raw tool name -> canonical tool name
 TOOL_ALIASES: dict[str, str] = {
     "view_file": "file.read",
     "write_to_file": "file.write",
@@ -109,7 +107,6 @@ TOOL_ALIASES: dict[str, str] = {
     "list_dir": "file.glob",
 }
 
-# Step types that are the executed result of a tool call a PLANNER_RESPONSE declared.
 _TOOL_RESULT_STEPS = frozenset({
     "GENERIC",
     "RUN_COMMAND",
@@ -121,7 +118,6 @@ _TOOL_RESULT_STEPS = frozenset({
     "READ_URL_CONTENT",
 })
 
-# Step types that are not conversation content, each with the reason it is skipped.
 _IGNORED_STEPS: dict[str, str] = {
     "CONVERSATION_HISTORY": "conversation-history",
     "CHECKPOINT": "checkpoint",
@@ -137,8 +133,6 @@ _KNOWN_STEPS = _TOOL_RESULT_STEPS | frozenset(_IGNORED_STEPS) | {
 
 _USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\n(.*?)\n</USER_REQUEST>", re.DOTALL)
 
-# A RUNNING RUN_COMMAND step's content names its own task id, e.g.:
-#   "Tool is running as a background task with task id: <conv-id>/task-48"
 _TASK_STARTED_RE = re.compile(r"background task with task id:\s*(\S+)")
 
 # The eventual completion arrives as a SYSTEM_MESSAGE step, keyed by the same
@@ -218,12 +212,9 @@ class AntigravityDecoder:
         tasks = bundle.side.get("tasks")
         self._tasks: Mapping[str, bytes] = tasks if isinstance(tasks, Mapping) else {}
         self._session = _session_id(bundle.path)
-        # Declarations not yet resulted, as call ids, oldest first.
         self._pending: deque[str] = deque()
-        # Background task id -> the call id it was declared under, until it completes.
         self._open_tasks: dict[str, str] = {}
-        # Has a model turn begun since the latest user turn?
-        self._responded = False
+        self._model_turn_since_user = False
 
     def decode(self, unit: dict) -> list[Record]:
         raw_at = unit.get("created_at")
@@ -243,8 +234,6 @@ class AntigravityDecoder:
             return self._result(unit, at)
         return _skipped(at, _IGNORED_STEPS[kind])
 
-    # -- user and model turns --
-
     def decode_turn(self, unit: dict) -> list[Record]:
         """The prompt or planner declaration in a step, also consumed by live follow."""
         raw_at = unit.get("created_at")
@@ -256,9 +245,8 @@ class AntigravityDecoder:
         return []
 
     def _user(self, unit: dict, at: str | None) -> list[Record]:
-        # A declaration still unresolved at a user turn will never get a result.
         self._pending.clear()
-        self._responded = False
+        self._model_turn_since_user = False
         text = _extract_user_text(unit.get("content", ""))
         return [PromptRec(at=at, content=[ContentBlock(block_type="text", content={"text": text})])]
 
@@ -266,9 +254,8 @@ class AntigravityDecoder:
         step = unit.get("step_index")
         if not isinstance(step, int) or isinstance(step, bool):
             return _timed(at, Unknown(reason="PLANNER_RESPONSE:no-step_index"))
-        # Declarations the previous turn never resulted stay unresolved.
         self._pending.clear()
-        self._responded = True
+        self._model_turn_since_user = True
 
         content: list[ContentBlock] = []
         if thinking := unit.get("thinking"):
@@ -283,7 +270,6 @@ class AntigravityDecoder:
             name = tc.get("name", "unknown")
             tool_input = _parse_tool_args(tc.get("args") or {})
             call_id = f"{step}:{n}"
-            # The block carries its call's id, so peek shows the call once, at the block's position.
             content.append(
                 ContentBlock(block_type="tool_use", content={"id": call_id, "name": name, "input": tool_input})
             )
@@ -305,12 +291,9 @@ class AntigravityDecoder:
         text = unit.get("error") or unit.get("content") or ""
         if not text:
             return _skipped(at, "error-message:empty")
-        if not self._responded:
+        if not self._model_turn_since_user:
             return _skipped(at, "error-message:before-response")
-        # Every response is a model turn, so the latest one is this turn's.
         return [PatchRec(at=at, attributes={"error": str(text)})]
-
-    # -- tool results and their completions --
 
     def _result(self, unit: dict, at: str | None) -> list[Record]:
         step = unit.get("step_index")
@@ -328,7 +311,6 @@ class AntigravityDecoder:
             return [ToolResultRec(at=at, call_id=call_id, result=result, status="success", attributes=attributes)]
         if status == "ERROR":
             return [ToolResultRec(at=at, call_id=call_id, result=result, status="error", attributes=attributes)]
-        # RUNNING, or a status not yet seen: the call is still in flight.
         if status == "RUNNING" and isinstance(content, str) and (started := _TASK_STARTED_RE.search(content)):
             attributes["background_task_id"] = started.group(1)
             self._open_tasks[started.group(1)] = call_id
@@ -424,8 +406,6 @@ def _planner_usage(unit: dict) -> tuple[Usage | None, dict[str, int]]:
     details = {"cache_read_input_tokens": int(cache_read)} if cache_read is not None else {}
     if native_input is None and output is None:
         return None, details
-    # Cache-only observations contribute via the attribute. Leave unreported
-    # native input NULL so response coverage can distinguish it from zero.
     inputs = native_input + (cache_read or 0) if native_input is not None else None
     return Usage(input_tokens=inputs, output_tokens=output), details
 
@@ -602,20 +582,6 @@ def _history_workspaces(history_path: Path) -> dict[str, str]:
     return _load_history_workspaces(history_path.read_bytes())
 
 
-# =============================================================================
-# Model identity — recovered from the sibling conversations/<id>.db
-# =============================================================================
-#
-# Antigravity CLI keeps a per-conversation SQLite DB next to the brain/ tree:
-# ``<root>/conversations/<conversation-id>.db``. Its ``gen_metadata`` table
-# holds one protobuf blob per generation; field 1.21 of each blob is the
-# human-readable model display name (e.g. "Gemini 3.5 Flash (Medium)") and
-# field 1.20 is a self-describing string map carrying ``model_enum``. There is
-# no published schema -- the field numbers are reverse-engineered -- so the
-# parse is a plain wire-format field walk (no proto compiler) and any failure
-# degrades to model=None, i.e. the pre-existing JSONL-only behavior.
-
-
 def _iter_proto_fields(buf: bytes):
     """Walk protobuf wire-format fields: yields (field_no, wire_type, value).
 
@@ -657,6 +623,10 @@ def _read_varint(buf: bytes, i: int) -> tuple[int, int]:
         shift += 7
 
 
+_GEN_METADATA_DISPLAY_NAME_FIELD = 21
+_GEN_METADATA_STRING_MAP_FIELD = 20
+
+
 def _model_from_gen_metadata(blob: bytes) -> str | None:
     """Extract the model display name from one gen_metadata protobuf blob.
 
@@ -676,9 +646,9 @@ def _model_from_gen_metadata(blob: bytes) -> str | None:
         for field_no, wire_type, value in _iter_proto_fields(sub):
             if wire_type != 2 or not isinstance(value, bytes):
                 continue
-            if field_no == 21:
+            if field_no == _GEN_METADATA_DISPLAY_NAME_FIELD:
                 display_name = value.decode("utf-8", errors="replace")
-            elif field_no == 20:
+            elif field_no == _GEN_METADATA_STRING_MAP_FIELD:
                 key = val = None
                 for kf, kw, kv in _iter_proto_fields(value):
                     if kw == 2 and isinstance(kv, bytes):

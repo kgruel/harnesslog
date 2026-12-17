@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # DESC: Lint + test + formal specs (the gate; the parity lane is separate: ./dev parity)
-# Usage: ./dev check
 source "$(dirname "$0")/lib/dev.sh"
 
 main() {

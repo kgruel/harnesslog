@@ -20,9 +20,6 @@ zone is passed to the bundle (``tz=``) rather than set in the environment.
 
 import dataclasses
 
-# The zone every golden fixture is generated and compared under. Not UTC
-# because UTC is the "right" zone to store in — because it is *a* zone, and
-# the two sides have to name the same one.
 GOLDEN_TZ = "UTC"
 
 
@@ -35,10 +32,10 @@ def collapse(obj):
             value = getattr(obj, f.name)
             if f.default is not dataclasses.MISSING:
                 default = f.default
-            elif f.default_factory is not dataclasses.MISSING:  # type: ignore[misc]
+            elif f.default_factory is not dataclasses.MISSING:
                 default = f.default_factory()
             else:
-                default = dataclasses.MISSING  # required field — always emit
+                default = dataclasses.MISSING
             if default is not dataclasses.MISSING and value == default:
                 continue
             out[f.name] = collapse(value)

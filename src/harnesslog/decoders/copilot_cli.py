@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path, PurePath
 
-from harnesslog._lift import discover_files, parse_json_args
+from harnesslog._lift import discover_files, parse_json_args, stored_input_tokens
 from harnesslog.assembly import read_jsonl
 from harnesslog.decoders._copilot_accounting import CopilotAccounting, Receipt
 from harnesslog.harness import Bundle, Harness, SessionKey
@@ -40,20 +40,16 @@ from harnesslog.tree import (
 
 NAME = "copilot_cli"
 
-# Current CLI installs migrate the old platform-specific session directory.
 if copilot_home := os.environ.get("COPILOT_HOME"):
     DEFAULT_LOCATIONS = [str(Path(copilot_home) / "session-state")]
 else:
     legacy = "~/AppData/Local/.copilot" if sys.platform == "win32" else "~/.local/state/.copilot"
     DEFAULT_LOCATIONS = ["~/.copilot/session-state", f"{legacy}/session-state"]
 
-# Harness metadata
 HARNESS_SOURCE = "multi"
 HARNESS_LOG_FORMAT = "jsonl"
 HARNESS_DISPLAY_NAME = "Copilot CLI"
 
-# Built-in tool names and operations from the CLI's model tool definitions.
-# Unrecognized names, including extension tools, keep their original spelling.
 TOOL_ALIASES: dict[str, str] = {
     "bash": "shell.execute",
     "read_bash": "shell.output",
@@ -71,9 +67,6 @@ TOOL_ALIASES: dict[str, str] = {
     "ask_user": "ui.ask",
 }
 
-# Event types that are not conversation content. Each is Ignored by name; the
-# docstring of CopilotDecoder says why, and tests/lifted/test_copilot_cli.py
-# keeps that table and this set equal.
 _IGNORED_TYPES = frozenset({
     "session.info",
     "assistant.turn_start",
@@ -112,7 +105,6 @@ def can_handle(path: Path) -> bool:
         loc_expanded = str(Path(loc).expanduser())
         if loc_expanded in path_str:
             return True
-    # Accept paths with .copilot/session-state component (for tests/mock paths)
     if ".copilot" in path.parts and "session-state" in path.parts:
         return True
     return False
@@ -237,11 +229,7 @@ class CopilotDecoder:
                                branch=self._branch or None, attributes=attributes))
         return records
 
-    # -- events --
-
     def _session_start(self, data: dict, at: str | None) -> Record:
-        # Last header wins, None included: the name and workspace have always
-        # come from the last session.start in the file.
         self._session_id = data.get("sessionId")
         context = data.get("context")
         context = context if isinstance(context, dict) else {}
@@ -258,8 +246,6 @@ class CopilotDecoder:
         windows = self._messages_for_call.get(call_id, {})
         if key := windows.get((agent, turn)):
             return key
-        # A delayed receipt can cross a turn boundary. Use an unambiguous
-        # match within its agent, or across agents if the envelope omitted it.
         candidates = {key for (owner, _), key in windows.items() if owner == agent}
         if not candidates and agent is None:
             candidates = set(windows.values())
@@ -288,11 +274,8 @@ class CopilotDecoder:
             details["cache_read_input_tokens"] = reads
         if writes is not None:
             details["cache_creation_input_tokens"] = writes
-        # Copilot includes both reads and writes in input. Storage's multi-source
-        # convention includes reads in the column and adds writes from attributes.
-        stored_input = inputs - (writes or 0) if inputs is not None else None
         key = (agent, self._turns[agent], call_id)
-        self._receipts.append((key, Usage(input_tokens=stored_input, output_tokens=output), details, receipt))
+        self._receipts.append((key, Usage(input_tokens=stored_input_tokens(inputs, writes), output_tokens=output), details, receipt))
         return Meta(at=at)
 
     def _assistant(self, data: dict, at: str | None, agent: str | None) -> list[Record]:
@@ -340,7 +323,6 @@ class CopilotDecoder:
             return Unknown(reason="tool.execution_complete:no-toolCallId")
         result = data.get("result")
         if not isinstance(result, dict):
-            # Storage keeps an empty result as none, so an empty one is {}.
             result = {"content": result} if result else {}
         return ToolResultRec(
             at=at,

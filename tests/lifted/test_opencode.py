@@ -20,7 +20,7 @@ from harnesslog.records import CONTENT_REVISION_ATTRIBUTE, Disposition
 
 opencode = SiftdModule(_opencode)
 
-_TS = 1710079200000  # 2024-03-10T14:00:00Z, in milliseconds
+_TS = int(datetime(2024, 3, 10, 14, tzinfo=UTC).timestamp() * 1000)
 
 
 def _iso(seconds_after: float) -> str:
@@ -104,13 +104,13 @@ def test_discovery_uses_the_configured_database_filename(tmp_path, monkeypatch, 
 
 class TestDecoding:
     @pytest.mark.parametrize(("proof", "output", "ambiguous"), [
-        ({}, 4, True),  # The producer total is optional.
-        ({"total": 48}, 4, True),  # Does not reconcile under either convention.
-        ({"total": 33, "cache": {"read": 7}}, 4, True),  # The write count is unknown.
-        ({"total": 31}, 4, False),  # 20 + 7 + 4, reasoning already included.
-        ({"total": 33}, 6, False),  # 20 + 7 + 4 + 2, separately reported.
-        ({"reasoning": 0}, 4, False),  # Either convention gives the same output.
-        ({"output": None}, None, False),  # There is no reported output to interpret.
+        pytest.param({}, 4, True, id="no-producer-total"),
+        pytest.param({"total": 48}, 4, True, id="total-reconciles-under-neither-convention"),
+        pytest.param({"total": 33, "cache": {"read": 7}}, 4, True, id="write-count-unknown"),
+        pytest.param({"total": 31}, 4, False, id="reasoning-already-in-output"),
+        pytest.param({"total": 33}, 6, False, id="reasoning-reported-separately"),
+        pytest.param({"reasoning": 0}, 4, False, id="conventions-agree"),
+        pytest.param({"output": None}, None, False, id="no-reported-output"),
     ])
     def test_reasoning_fallback_names_only_unresolved_output(self, tmp_path, proof, output, ambiguous):
         tokens = {"input": 20, "output": 4, "reasoning": 2, "cache": {"read": 7, "write": 0}, **proof}
@@ -132,7 +132,6 @@ class TestDecoding:
         source = load_golden_input("opencode", "native_v2", tmp_path)
         conn = _db(source.as_path)
         _session(conn, "ses_v2_reader")
-        # v2.4.2's v1 migration copies the components and discards total.
         original = {"input": 7, "output": 3, "reasoning": 2, "cache": {"read": 11, "write": 5}, "total": 26}
         _message(conn, "ses_v2_reader", "msg_response_v2", _TS, {"role": "assistant", "tokens": original})
         conn.commit()
@@ -142,7 +141,6 @@ class TestDecoding:
         (response,) = conv.prompts[0].responses
         assert response.usage.output_tokens == 3
         assert response.attributes["reasoning_output_tokens"] == "2"
-        # After a v2 edit the older v1 total no longer describes the response.
         conn.execute("UPDATE session_message SET data = json_set(data, '$.tokens.output', 4) WHERE type = 'assistant'")
         conn.commit()
         conn.close()

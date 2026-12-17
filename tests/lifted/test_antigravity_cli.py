@@ -144,9 +144,7 @@ class TestAntigravityCliDiscoverAndWorkspace:
     def test_discover_prefers_full_falls_back_to_compact(self, tmp_path):
         root = tmp_path / "antigravity-cli"
         _write_transcript(root, "conv-full", [_user(0)], full=True)
-        # A second conversation dir only has the compacted transcript.
         _write_transcript(root, "conv-compact-only", [_user(0)], full=False)
-        # Give conv-full a stray compact file too -- full must still win.
         (root / "brain" / "conv-full" / ".system_generated" / "logs" / "transcript.jsonl").write_text("{}\n")
 
         sources = list(antigravity_cli.discover(locations=[str(root)]))
@@ -212,7 +210,6 @@ class TestAntigravityCliDiscoverAndWorkspace:
             json.dumps({"workspace": "/repo", "conversationId": "conv-1"}) + "\n"
         )
 
-        # harnesslog: the cache is the caller's (a SideCache), not the process's.
         from harnesslog import SideCache
 
         read_count = {"n": 0}
@@ -228,9 +225,6 @@ class TestAntigravityCliDiscoverAndWorkspace:
         assert read_count["n"] == 1
 
     def test_session_id_falls_back_to_stem_when_path_too_shallow(self):
-        # A bare filename has too few parent components for the real
-        # brain/<id>/.system_generated/logs layout; both helpers degrade
-        # gracefully instead of raising.
         shallow = Path("transcript_full.jsonl")
         assert antigravity_cli._session_id(shallow) == "transcript_full"
         assert antigravity_cli._resolve_workspace(shallow) is None
@@ -259,10 +253,9 @@ class TestDecoding:
                 rows.append((re.findall(r"`([A-Z_]+)`", cells[0]), cells[1]))
         named = {name for names, _ in rows for name in names}
         assert named == antigravity_cli._KNOWN_STEPS
-        # SYSTEM_MESSAGE's row names both a completion and an Ignored outcome, so it is excluded from the
-        # rows whose only outcome is a skip.
         ignored = {name for names, becomes in rows if becomes.startswith("Meta (time) + Ignored") for name in names}
-        assert ignored - {"SYSTEM_MESSAGE"} == set(antigravity_cli._IGNORED_STEPS)
+        also_completes_a_task = {"SYSTEM_MESSAGE"}
+        assert ignored - also_completes_a_task == set(antigravity_cli._IGNORED_STEPS)
         decoder = antigravity_cli.AntigravityDecoder(_source(Path("/x/brain/c/.system_generated/logs/transcript_full.jsonl")))
         for name in named:
             unit = _step(1, name, content="x", error="x")
@@ -517,8 +510,6 @@ class TestAntigravityCliBackgroundTasks:
         call = _responses(_only(path))[0].tool_calls[0]
         assert call.status == "pending"
         assert call.result == {"output": _running_step("conv-1/task-1")["content"]}
-        # background_task_id is set at RUNNING-registration time, independent
-        # of whether resolution ever arrives.
         assert call.attributes["background_task_id"] == "conv-1/task-1"
         assert _assembly(path).ledger.reasons[(Disposition.IGNORED, "system-message:other")] == 1
 
@@ -565,7 +556,6 @@ class TestAntigravityCliBackgroundTasks:
         assert (call.timestamp, call.attributes["completed_at"]) == ("T1", "T9")
 
     def test_task_log_helper_reads_or_gives_none(self, tmp_path):
-        # harnesslog: the log is looked up among the conversation's captured tasks/ files, by its name.
         path = _write_transcript(tmp_path / "root", "conv-1", [_user(0)])
         tasks = path.parents[1] / "tasks"
         tasks.mkdir()
@@ -577,9 +567,6 @@ class TestAntigravityCliBackgroundTasks:
         assert decoder._task_log("/elsewhere/brain/conv-2/.system_generated/tasks/task.log") is None
 
 
-
-
-# --- Model identity via conversations/<id>.db -------------------------------
 
 
 def _varint(n: int) -> bytes:
@@ -673,8 +660,6 @@ class TestAntigravityCliModelIdentity:
         assert conv.prompts[0].responses[0].model is None
 
     def test_model_none_when_rows_disagree(self, tmp_path):
-        # Per-generation attribution to transcript steps is unverified, so a
-        # mixed-model conversation degrades to None rather than guessing.
         root = tmp_path / "antigravity-cli"
         path = _write_transcript(root, "conv-1", _MODEL_RECORDS)
         _write_conversations_db(
@@ -713,8 +698,6 @@ class TestAntigravityCliModelIdentity:
         assert conv.preamble[0].model == "Gemini 3.5 Flash (Medium)"
 
 
-# --- Token usage (PLANNER_RESPONSE token fields) ----------------------------
-
 _TOKEN_FIXTURE = GOLDEN / "tokens" / "input.jsonl"
 
 
@@ -738,9 +721,7 @@ def _parse_responses(path: Path):
 class TestAntigravityCliTokenUsage:
     def test_planner_tokens_attach_to_the_response_that_step_creates(self):
         _, responses = _parse_responses(_TOKEN_FIXTURE)
-        # One Response per PLANNER_RESPONSE step; the result steps between them add none.
         assert [r.usage.output_tokens for r in responses] == [122, 122, 222, 107]
-        # Stored input is the inclusive total: native 2110 + cache_read 16282.
         assert responses[1].usage.input_tokens == 2110 + 16282
         assert responses[1].attributes["cache_read_input_tokens"] == "16282"
 

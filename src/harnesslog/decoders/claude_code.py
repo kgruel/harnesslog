@@ -15,8 +15,9 @@ import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePath
 
-from harnesslog._lift import decode_text, discover_files, parse_block
+from harnesslog._lift import decode_text, discover_files, hide_from_text_search, parse_block
 from harnesslog.assembly import read_jsonl
+from harnesslog.decoders import antigravity_cli, codex_cli, copilot_cli, pi_agent, vscode
 from harnesslog.harness import Bundle, Harness, SessionKey
 from harnesslog.records import (
     Ignored,
@@ -34,16 +35,12 @@ from harnesslog.records import (
 from harnesslog.tree import ContentBlock, HarnessInfo, Usage
 
 NAME = "claude_code"
-# ~/.config/claude/projects is where modern installs write live logs;
-# ~/.claude/projects remains as the legacy/fallback location.
 DEFAULT_LOCATIONS = ["~/.config/claude/projects", "~/.claude/projects"]
 
-# Harness metadata
 HARNESS_SOURCE = "anthropic"
 HARNESS_LOG_FORMAT = "jsonl"
 HARNESS_DISPLAY_NAME = "Claude Code"
 
-# Raw tool name → canonical tool name
 TOOL_ALIASES: dict[str, str] = {
     "Read": "file.read",
     "Write": "file.write",
@@ -53,12 +50,12 @@ TOOL_ALIASES: dict[str, str] = {
     "Grep": "search.grep",
     "WebSearch": "search.web",
     "WebFetch": "web.fetch",
-    "Task": "task.spawn",  # historical logs; superseded by "Agent"
+    "Task": "task.spawn",
     "Agent": "task.spawn",
     "TaskOutput": "task.output",
     "KillShell": "task.kill",
     "AskUserQuestion": "ui.ask",
-    "TodoWrite": "ui.todo",  # historical logs; superseded by TaskCreate/TaskUpdate
+    "TodoWrite": "ui.todo",
     "TaskCreate": "ui.todo",
     "TaskUpdate": "ui.todo",
     "NotebookEdit": "notebook.edit",
@@ -71,18 +68,8 @@ TOOL_ALIASES: dict[str, str] = {
     "ExitPlanMode": "ui.plan",
 }
 
-# The harness's notice for a backgrounded Bash call is a tool_result that
-# *begins* with prose naming its own id, e.g. "Command running in background
-# with ID: buxu4lquj. Output is being written to: ...". It is anchored at the
-# start because other output may quote the phrase (a Read of this file does);
-# the claim is about the result's text alone, so it holds whichever of the
-# call and result the file wrote first. A call the harness backgrounded on
-# its own (a timeout, no `run_in_background` input) gets the same notice.
-# BashOutput's later polls carry the id structurally in input["bash_id"].
-_BASH_BG_ID_RE = re.compile(r"Command running in background with ID:\s*(\S+?)\.")
+_BASH_BG_ID_RE = re.compile(r"\ACommand running in background with ID:\s*(\S+?)\.")
 
-# promptSource values that mean a human authored the prompt. Anything else
-# (e.g. "system") is harness-injected content riding a user-role record.
 _USER_PROMPT_SOURCES = frozenset({"typed", "queued"})
 
 
@@ -153,10 +140,6 @@ def _tool_use_result_attributes(tool_use_result) -> dict[str, str]:
     if not isinstance(tool_use_result, dict):
         return attrs
 
-    # Agent/teammate spawn — both shapes carry an agent id:
-    #   async Task spawn: {agentId, resolvedModel, status: "async_launched", ...}
-    #   teammate spawn:   {agent_id, agent_type, model, name, spawnDepth,
-    #                      status: "teammate_spawned", ...} (snake_case)
     agent_id = tool_use_result.get("agentId") or tool_use_result.get("agent_id")
     if agent_id is not None:
         attrs["agent_id"] = str(agent_id)
@@ -171,7 +154,6 @@ def _tool_use_result_attributes(tool_use_result) -> dict[str, str]:
         if status := tool_use_result.get("status"):
             attrs["spawn_status"] = str(status)
 
-    # Bash — structured stdout/stderr split (the prose result mixes them)
     if "stdout" in tool_use_result or "stderr" in tool_use_result:
         if stdout := tool_use_result.get("stdout"):
             attrs["stdout"] = str(stdout)
@@ -248,9 +230,6 @@ def _usage_snapshot(usage_data) -> tuple[Usage | None, dict[str, int]]:
 
     keep("cache_creation_input_tokens", usage_data.get("cache_creation_input_tokens"))
     keep("cache_read_input_tokens", usage_data.get("cache_read_input_tokens"))
-    # 5m vs 1h cache writes are priced at different multipliers, so the TTL
-    # split is captured under distinct keys (capture-only: the cost model
-    # still prices the combined cache_creation total).
     cache_creation = usage_data.get("cache_creation") or {}
     keep("cache_creation_ephemeral_5m_input_tokens", cache_creation.get("ephemeral_5m_input_tokens"))
     keep("cache_creation_ephemeral_1h_input_tokens", cache_creation.get("ephemeral_1h_input_tokens"))
@@ -265,37 +244,14 @@ def discover(locations=None) -> Iterator[Path]:
     yield from discover_files(locations, DEFAULT_LOCATIONS, ["**/*.jsonl"])
 
 
+_OTHER_JSONL_HARNESSES = (codex_cli, pi_agent, copilot_cli, vscode, antigravity_cli)
+
+
 def can_handle(path: Path) -> bool:
     """Return True if this harness can decode the file at ``path``."""
-    if path.suffix != ".jsonl":
-        return False
-    path_str = str(path)
-    # Reject files that are clearly under other adapters' locations
-    # This prevents Claude Code from claiming Codex CLI files
-    other_adapter_markers = [
-        ".codex/sessions", ".codex\\sessions",
-        ".pi/agent/sessions", ".pi\\agent\\sessions",
-        ".copilot/session-state", ".copilot\\session-state",
-    ]
-    for marker in other_adapter_markers:
-        if marker in path_str:
-            return False
-    # VS Code's chat sessions and Antigravity CLI's transcripts are .jsonl too (NOW-4).
-    parts = path.parts
-    if "chatSessions" in parts or "emptyWindowChatSessions" in parts:
-        return False
-    if "brain" in parts and ".system_generated" in parts:
-        return False
-    # Copilot CLI's <session-state>/<id>/events.jsonl, also under $COPILOT_HOME, which need not hold ".copilot".
-    if path.name == "events.jsonl" and path.parent.parent.name == "session-state":
-        return False
-    # Accept .jsonl files that aren't under other adapters
-    return True
+    return path.suffix == ".jsonl" and not any(other.can_handle(path) for other in _OTHER_JSONL_HARNESSES)
 
 
-# Record types that are not conversation turns. Each is Ignored by name; the
-# docstring of ClaudeDecoder says why, and tests/lifted/test_claude_code.py
-# keeps that table and these sets equal.
 _IGNORED_TYPES = frozenset({
     "attachment",
     "last-prompt",
@@ -449,14 +405,9 @@ class ClaudeDecoder:
                     out.append(LineageRec(at=None, kind="subagent", parent=f"{NAME}::{self._session_id}"))
         return out
 
-    # -- system --
-
     def _system(self, unit: dict) -> Record:
         subtype = unit.get("subtype")
         if subtype == "turn_duration":
-            # Emitted after a turn's last assistant message; the wall-clock
-            # duration is an attribute of that response (the domain has no
-            # latency home).
             duration = unit.get("durationMs")
             if duration is None:
                 return Ignored(reason="system:turn_duration:no-duration")
@@ -466,8 +417,6 @@ class ClaudeDecoder:
         if subtype in _IGNORED_SYSTEM_SUBTYPES:
             return Ignored(reason=f"system:{subtype}")
         return Unknown(reason=f"system:{subtype}")
-
-    # -- user / assistant --
 
     def _message(self, unit: dict) -> list[Record]:
         out = self._context(unit)
@@ -528,27 +477,17 @@ class ClaudeDecoder:
         results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
         if results:
             return self._tool_results(unit, at, blocks, results)
-        # Injected content (isMeta / non-user promptSource) keeps its place in the
-        # conversation but is reclassified so it never pollutes user-prompt FTS
-        # search: the text moves off the "text" key (which is what gets indexed)
-        # onto "meta_text", and the block type records the injection source.
         injected = _is_injected_user_record(unit)
         content: list[ContentBlock] = []
         for block in blocks:
             content_block = parse_block(block)
             if injected and "text" in content_block.content:
-                fields = dict(content_block.content)
-                fields["meta_text"] = fields.pop("text")
-                fields["meta_source"] = unit.get("promptSource") or "isMeta"
-                content_block = ContentBlock(block_type="meta_text", content=fields)
+                content_block = hide_from_text_search(content_block, unit.get("promptSource") or "isMeta")
             content.append(content_block)
         uuid = unit.get("uuid")
         return [PromptRec(at=at, content=content, external_id=f"{NAME}::{uuid}" if uuid else None)]
 
     def _tool_results(self, unit: dict, at: str | None, blocks: list, results: list[dict]) -> list[Record]:
-        # The top-level structured toolUseResult belongs to the record's single
-        # tool_result block; it is left out in the rare multi-block case where
-        # the pairing would be ambiguous.
         structured = _tool_use_result_attributes(unit.get("toolUseResult")) if len(results) == 1 else {}
         out: list[Record] = []
         for block in results:
@@ -598,7 +537,6 @@ class ClaudeDecoder:
             tool_input = raw_input if isinstance(raw_input, dict) else {}
             attributes: dict[str, str] = {}
             if name == "BashOutput" and tool_input.get("bash_id"):
-                # A poll names the task it reads structurally: no parsing needed.
                 attributes["background_task_id"] = str(tool_input["bash_id"])
             out.append(
                 ToolCallRec(

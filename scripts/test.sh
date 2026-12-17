@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # DESC: Run the default test suite (pytest passthrough; at most 4 workers)
-# Usage: ./dev test [pytest args...]
 source "$(dirname "$0")/lib/dev.sh"
 
 main() {

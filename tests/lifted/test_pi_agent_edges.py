@@ -19,7 +19,6 @@ def test_can_handle_rejects_non_jsonl_suffix():
 
 
 def test_parse_sets_started_at_from_non_session_timestamp(tmp_path):
-    # harnesslog: the units are written to a file rather than patched into ``read`` (a harness is a value).
     import json
 
     path = tmp_path / "s.jsonl"

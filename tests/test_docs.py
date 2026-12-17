@@ -53,7 +53,7 @@ def test_the_guide_samples_run_in_order(tmp_path, monkeypatch):
     namespace: dict[str, object] = {"__name__": "guide"}
     for start, runnable, code in _fences():
         if runnable:
-            exec(compile("\n" * start + code, str(GUIDE), "exec"), namespace)  # noqa: S102
+            exec(compile("\n" * start + code, str(GUIDE), "exec"), namespace)
 
 
 def _sections() -> dict[str, set[str]]:
@@ -107,7 +107,7 @@ def test_no_markdown_file_names_a_local_path():
     git = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"]
     out = subprocess.run(git, cwd=ROOT, capture_output=True, text=True, check=True).stdout
     listed = [p for p in out.split("\0") if p]
-    assert "README.md" in listed  # the enumeration found the repo's Markdown, so an empty pass means something
+    assert "README.md" in listed
     texts = {p: (ROOT / p).read_text(encoding="utf-8") for p in listed if (ROOT / p).is_file()}
     found = {p: m.group() for p, text in texts.items() if (m := LOCAL_PATH.search(text))}
     assert not found, f"absolute home-directory or scratchpad path in Markdown: {found}"

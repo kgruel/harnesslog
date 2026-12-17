@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # DESC: The parity lane: the library against siftd's adapters (needs SIFTD_SRC and FROZEN)
-# Usage: SIFTD_SRC=<siftd checkout> FROZEN=<frozen snapshot> ./dev parity [pytest args...]
-#
-# Builds (once) a Python with siftd installed from SIFTD_SRC, offline and not
-# editable, at $PARITY_VENV (default .parity-venv), then runs tests/parity with
-# SIFTD_PYTHON pointing at it. The siftd checkout is only read. The siftd
-# process gets a fresh HOME and XDG directories under $TMPDIR. The report goes
-# to $PARITY_REPORT when set.
 source "$(dirname "$0")/lib/dev.sh"
 
 main() {

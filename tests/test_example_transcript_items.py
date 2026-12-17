@@ -37,6 +37,10 @@ def _log(tmp_path):
     return path, data
 
 
+def _byte_offset(name: str) -> int:
+    return int(name.rsplit("/", 1)[1].split(".")[0])
+
+
 def test_the_example_builds_items_named_by_byte_offset(tmp_path):
     path, data = _log(tmp_path)
     t = Transcript(path)
@@ -44,11 +48,11 @@ def test_the_example_builds_items_named_by_byte_offset(tmp_path):
     assert (t.sid, t.parent) == ("0a1b2c3d.a77", "0a1b2c3d")
     kinds = [item["kind"] for item in t.items]
     assert kinds == ["user", "assistant", "tool"]
-    for item in t.items:  # the name's offset is where the item's source line starts
-        offset = int(item["name"].rsplit("/", 1)[1].split(".")[0])
+    for item in t.items:
+        offset = _byte_offset(item["name"])
         assert offset == 0 or data[offset - 1 : offset] == b"\n"
     assert SECRET not in json.dumps(t.items) and "[redacted]" in t.items[0]["text"]
-    assert t.items[2]["tool"] == "Bash" and t.items[2]["status"] == "success"  # the log's own name
+    assert t.items[2]["tool"] == "Bash" and t.items[2]["status"] == "success"
     assert t.title == "Push the branch"
 
 

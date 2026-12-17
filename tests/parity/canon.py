@@ -15,7 +15,6 @@ import enum
 import hashlib
 import json
 
-#: The Ledger fields siftd has. harnesslog adds ``lines`` and ``inputs``, which siftd cannot state.
 LEDGER_FIELDS = ("units", "records", "dispositions", "reasons", "synthesized", "empty_conversations")
 
 

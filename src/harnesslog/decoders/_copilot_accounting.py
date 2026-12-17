@@ -2,7 +2,7 @@
 """
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -19,6 +19,10 @@ def _counts(usage: dict) -> Counter[str]:
         field: count for field in COUNTERS
         if (count := json_integer(usage.get(field))) is not None and count >= 0
     })
+
+
+def _cache_tokens(counts: Counter[str]) -> int:
+    return counts["cacheReadTokens"] + counts["cacheWriteTokens"]
 
 
 def _time(at: str | None) -> datetime | None:
@@ -107,6 +111,57 @@ class _Snapshot:
             return stamp < self.time
         return receipt.position < self.position
 
+    def superseded_by(self, marks: dict[str, int] | None, stamp: datetime | None) -> bool:
+        if marks is not None and any(marks.get(k, 0) < n for k, n in self.watermarks.items()):
+            return False
+        if marks is not None and self.complete_watermarks and marks != self.watermarks:
+            return True
+        return stamp is None or self.time is None or stamp >= self.time
+
+    def unclaimed(self, field: str, known: dict[str | None, Counter[str]], cache_only: Counter[str | None]) -> int:
+        """What each model reported for ``field`` beyond what its identifiable receipts claim."""
+        return sum(max(0, _reported(counts, field) - _claimed(model, field, known, cache_only))
+                   for model, counts in self.totals.items())
+
+
+def _reported(counts: Counter[str], field: str) -> int:
+    if field == "inputTokens" and field not in counts:
+        return _cache_tokens(counts)
+    return counts[field]
+
+
+def _claimed(model: str, field: str, known: dict[str | None, Counter[str]], cache_only: Counter[str | None]) -> int:
+    claimed = known.get(model, Counter())[field]
+    if field == "inputTokens":
+        claimed += cache_only[model]
+    return claimed
+
+
+def _fill_unpublished(published: Counter[str], receipts: Counter[str], cache_only_input: int) -> Counter[str]:
+    """``published`` with each field it lacks taken from the receipts it covers; a published value wins."""
+    filled = published.copy()
+    for field, value in receipts.items():
+        if field in filled:
+            continue
+        if field == "inputTokens":
+            value = max(value + cache_only_input, _cache_tokens(filled))
+        filled[field] = value
+    return filled
+
+
+def _sum_disjoint_periods(periods: Iterable[tuple[str, Counter[str]]]) -> dict[str, Counter[str]]:
+    """Each model's periods summed, a period lacking input adding its cache tokens to any measured input."""
+    totals: dict[str, Counter[str]] = {}
+    cache_only_input: Counter[str] = Counter()
+    for model, counts in periods:
+        totals.setdefault(model, Counter()).update(counts)
+        if "inputTokens" not in counts:
+            cache_only_input[model] += _cache_tokens(counts)
+    for model, floor in cache_only_input.items():
+        if "inputTokens" in totals[model]:
+            totals[model]["inputTokens"] += floor
+    return totals
+
 
 class CopilotAccounting:
     """Keep one root accounting snapshot and the receipts it does not yet cover."""
@@ -139,20 +194,14 @@ class CopilotAccounting:
     def checkpoint(self, data: dict, at: str | None) -> None:
         totals = _model_metrics(data)
         if not totals:
-            return  # A cache/credit-only checkpoint carries no token snapshot.
+            return
         raw_marks = data.get("usageAccountingWatermarks")
         marks = ({k: v for k, v in raw_marks.items() if json_integer(v) is not None and v >= 0}
                  if isinstance(raw_marks, dict) else None)
         stamp = _time(at)
         prior = self._snapshot
-        if prior:
-            if marks is not None and any(marks.get(k, 0) < n for k, n in prior.watermarks.items()):
-                return
-            # Only two complete watermark vectors establish an advance on their
-            # own. A later unmarked snapshot may already include larger sequences.
-            advances = marks is not None and prior.complete_watermarks and marks != prior.watermarks
-            if not advances and stamp is not None and prior.time is not None and stamp < prior.time:
-                return
+        if prior and not prior.superseded_by(marks, stamp):
+            return
         ids = data.get("toolUsageRequestIds")
         tool_ids = {key for key in ids if isinstance(key, str)} if isinstance(ids, list) else set()
         # A later legacy snapshot may omit identities. It still includes the
@@ -181,7 +230,7 @@ class CopilotAccounting:
             if covered and receipt.counts:
                 totals.setdefault(model, Counter()).update(receipt.counts)
                 if "inputTokens" not in receipt.counts:
-                    cache_only[model] += receipt.counts["cacheReadTokens"] + receipt.counts["cacheWriteTokens"]
+                    cache_only[model] += _cache_tokens(receipt.counts)
         return totals, cache_only
 
     def unallocated(self) -> Counter[str]:
@@ -196,50 +245,23 @@ class CopilotAccounting:
         for field, observed in ambiguous.items():
             if all(field in counts for counts in snapshot.totals.values()):
                 ambiguous[field] = 0
-                continue
-            # For a partially reported direction an unknown-model receipt can
-            # overlap only the part of a reported total not claimed by other,
-            # identifiable calls. The excess is unallocated, hence unpriced.
-            available = 0
-            for model, counts in snapshot.totals.items():
-                floor = counts[field]
-                if field == "inputTokens" and field not in counts:
-                    floor = counts["cacheReadTokens"] + counts["cacheWriteTokens"]
-                claimed = known.get(model, Counter())[field]
-                if field == "inputTokens":
-                    claimed += cache_only[model]
-                available += max(0, floor - claimed)
-            ambiguous[field] = max(0, observed - available)
+            else:
+                ambiguous[field] = max(0, observed - snapshot.unclaimed(field, known, cache_only))
         return ambiguous
 
-    def totals(self) -> list[SessionModelUsage]:
+    def _uncovered_periods(self) -> Iterator[tuple[str, Counter[str]]]:
         snapshot = self._snapshot
-        totals = {m: c.copy() for m, c in snapshot.totals.items()} if snapshot else {}
-        # A published zero overrides receipts. Missing directions retain all
-        # available receipt evidence, including calls with no assistant message.
-        if snapshot:
-            known, cache_only = self._covered_counts()
-            for model, observations in known.items():
-                if model is None:
-                    continue
-                for field, value in observations.items():
-                    if field == "inputTokens" and field not in totals[model]:
-                        value = max(value + cache_only[model],
-                                    totals[model]["cacheReadTokens"] + totals[model]["cacheWriteTokens"])
-                    totals[model].setdefault(field, value)
-        # The snapshot and each subsequent call cover disjoint work. Where
-        # one of them lacks native input, its cache counts still bound that
-        # period's input. Leave native input absent if none ever measured it.
-        cache_only_inputs = Counter({model: c["cacheReadTokens"] + c["cacheWriteTokens"]
-                                     for model, c in totals.items() if "inputTokens" not in c})
         for receipt in self._receipts:
             if receipt.model and receipt.counts and (snapshot is None or not snapshot.covers(receipt)):
-                totals.setdefault(receipt.model, Counter()).update(receipt.counts)
-                if "inputTokens" not in receipt.counts:
-                    cache_only_inputs[receipt.model] += receipt.counts["cacheReadTokens"] + receipt.counts["cacheWriteTokens"]
-        for model, floor in cache_only_inputs.items():
-            if "inputTokens" in totals[model]:
-                totals[model]["inputTokens"] += floor
+                yield receipt.model, receipt.counts
+
+    def totals(self) -> list[SessionModelUsage]:
+        periods: list[tuple[str, Counter[str]]] = []
+        if snapshot := self._snapshot:
+            known, cache_only = self._covered_counts()
+            periods += [(model, _fill_unpublished(published, known.get(model, Counter()), cache_only[model]))
+                        for model, published in snapshot.totals.items()]
+        periods += self._uncovered_periods()
         return [SessionModelUsage(model, c.get("inputTokens"), c.get("outputTokens"),
                                   c.get("cacheReadTokens"), c.get("cacheWriteTokens"))
-                for model, c in totals.items()]
+                for model, c in _sum_disjoint_periods(periods).items()]
