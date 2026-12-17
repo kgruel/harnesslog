@@ -64,6 +64,10 @@ MERGED_EXTERNAL_IDS_ATTRIBUTE = "merged_external_ids"
 #: bare id, so a tag on it follows only an exact match.
 CALL_OCCURRENCE_ATTRIBUTE = "call_occurrence"
 
+#: Tool-call attribute naming the background task a call starts or reads. Every
+#: call of one backgrounded operation carries the same value.
+BACKGROUND_TASK_ID_ATTRIBUTE = "background_task_id"
+
 
 @dataclass
 class ToolCall:

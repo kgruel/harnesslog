@@ -65,6 +65,12 @@
 - Moved the 0.1.0 entry to its own section, dated by its tag, and added `Cursor`,
   `from_end` and `deleted` to it.
 
+### Added
+
+- `harnesslog.tree.BACKGROUND_TASK_ID_ATTRIBUTE`, the `"background_task_id"`
+  tool-call attribute Claude Code and Antigravity set. A test keeps each
+  `*_ATTRIBUTE` key spelled only in the module that defines it.
+
 ## [0.1.0] - 2026-12-09
 
 - The eight decoders, the assembler, the record and tree types and the ledger,

@@ -31,7 +31,7 @@ from harnesslog.records import (
     ToolResultRec,
     Unknown,
 )
-from harnesslog.tree import ContentBlock, HarnessInfo, Usage
+from harnesslog.tree import BACKGROUND_TASK_ID_ATTRIBUTE, ContentBlock, HarnessInfo, Usage
 
 __all__ = ["HARNESS"]
 
@@ -519,7 +519,7 @@ class ClaudeDecoder:
             content = block.get("content")
             attributes = dict(structured)
             if isinstance(content, str) and (match := _BASH_BG_ID_RE.match(content)):
-                attributes["background_task_id"] = match.group(1)
+                attributes[BACKGROUND_TASK_ID_ATTRIBUTE] = match.group(1)
             out.append(
                 ToolResultRec(
                     at=at,
@@ -558,7 +558,7 @@ class ClaudeDecoder:
             tool_input = raw_input if isinstance(raw_input, dict) else {}
             attributes: dict[str, str] = {}
             if name == "BashOutput" and tool_input.get("bash_id"):
-                attributes["background_task_id"] = str(tool_input["bash_id"])
+                attributes[BACKGROUND_TASK_ID_ATTRIBUTE] = str(tool_input["bash_id"])
             out.append(
                 ToolCallRec(
                     at=at,

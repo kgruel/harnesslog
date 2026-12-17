@@ -361,7 +361,7 @@ Property: `len(prompts)`, plus 1 when there is a preamble.
 
 ### `harnesslog.tree.ToolCall`
 
-`ToolCall(tool_name, input, result=None, status="pending", external_id=None, timestamp=None, attributes={}, sequence=None)`. The assembler adds `attributes["completed_at"]` when the result is dated: UTC ISO 8601, or the source's string when it does not parse. A call that starts work whose result arrives through later calls carries `attributes["background_task_id"]`, the same value on every call of that operation: Claude Code's backgrounded Bash and its output reads, Antigravity's backgrounded command.
+`ToolCall(tool_name, input, result=None, status="pending", external_id=None, timestamp=None, attributes={}, sequence=None)`. The assembler adds `attributes["completed_at"]` when the result is dated: UTC ISO 8601, or the source's string when it does not parse. A call that starts work whose result arrives through later calls carries [`BACKGROUND_TASK_ID_ATTRIBUTE`](#harnesslogtreebackground_task_id_attribute).
 
 ### `harnesslog.tree.ContentBlock`
 
@@ -410,6 +410,10 @@ Property: `len(prompts)`, plus 1 when there is a preamble.
 ### `harnesslog.tree.CALL_OCCURRENCE_ATTRIBUTE`
 
 `"call_occurrence"`: rank of a call that reuses an earlier `call_id`. Its `external_id` is `<id>:<rank>`.
+
+### `harnesslog.tree.BACKGROUND_TASK_ID_ATTRIBUTE`
+
+`"background_task_id"`: the task a tool call starts or reads, the same value on every call of one backgrounded operation. Claude Code sets it on a backgrounded Bash call and its output reads, Antigravity on a backgrounded command.
 
 ## Module `harnesslog.assembly`
 

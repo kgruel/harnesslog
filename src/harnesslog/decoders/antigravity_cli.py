@@ -87,7 +87,7 @@ from harnesslog.records import (
     ToolResultRec,
     Unknown,
 )
-from harnesslog.tree import ContentBlock, HarnessInfo, Usage
+from harnesslog.tree import BACKGROUND_TASK_ID_ATTRIBUTE, ContentBlock, HarnessInfo, Usage
 
 __all__ = ["HARNESS"]
 
@@ -314,7 +314,7 @@ class AntigravityDecoder:
         if status == "ERROR":
             return [ToolResultRec(at=at, call_id=call_id, result=result, status="error", attributes=attributes)]
         if status == "RUNNING" and isinstance(content, str) and (started := _TASK_STARTED_RE.search(content)):
-            attributes["background_task_id"] = started.group(1)
+            attributes[BACKGROUND_TASK_ID_ATTRIBUTE] = started.group(1)
             self._open_tasks[started.group(1)] = call_id
         return [
             ToolResultRec(
