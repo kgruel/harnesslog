@@ -1,7 +1,7 @@
 # Roadmap
 
 Open work for `harnesslog`. Finished work lives in [CHANGELOG.md](CHANGELOG.md).
-`tests/test_docs.py` fails when a doc cites an ID that has no row here.
+`tests/test_docs_harnesslog.py` fails when a doc cites an ID that has no row here.
 
 ## Now
 
