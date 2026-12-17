@@ -217,7 +217,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `Session`
 
-`Session(external_id, started_at=None, ended_at=None, infer_end=True, workspace_path=None, branch=None, attributes={}, superseded_external_ids=(), inherited_external_ids=())`. Opens or names a conversation. A different `external_id` closes the current one. `infer_end=False` stops `ended_at` being inferred from event times, so it stays `None` unless a `Session` states it.
+`Session(external_id, started_at=None, ended_at=None, infer_end=True, workspace_path=None, branch=None, attributes={}, superseded_external_ids=(), inherited_external_ids=())`. Opens or names a conversation. A different `external_id` closes the current one. `infer_end=False` stops `ended_at` being inferred from event times, so it stays `None` unless a `Session` states it. `superseded_external_ids` and `inherited_external_ids` accumulate onto the conversation's fields of the same names.
 
 ### `Meta`
 
@@ -283,6 +283,10 @@ The assembled tree. Mutable dataclasses except `SessionModelUsage` and `Lineage`
 
 `Conversation(external_id, harness: HarnessInfo, started_at: str, prompts=[], workspace_path=None, branch=None, ended_at=None, attributes={}, superseded_external_ids=(), inherited_external_ids=(), lineage=(), *, preamble=[], session_usage=[])`. `preamble` and `session_usage` are keyword-only fields, so they come last. `preamble` holds responses that arrived before any prompt.
 
+`superseded_external_ids` are ids the conversation was stored under before its decoder re-keyed it. Adopt a stored row under one only when the row holds this conversation's transcript; the id alone claims nothing.
+
+`inherited_external_ids` are ids it was stored under that are another conversation's own id too, such as a forked Codex file an earlier version named by the parent id it restates. A fork holds its parent's prompts, so containment cannot tell the two rows apart: adopt a row under one only when it begins when this conversation begins.
+
 ### `Conversation.turn_count`
 
 Property: `len(prompts)`, plus 1 when there is a preamble.
@@ -301,7 +305,7 @@ Property: `len(prompts)`, plus 1 when there is a preamble.
 
 ### `ToolCall`
 
-`ToolCall(tool_name, input, result=None, status="pending", external_id=None, timestamp=None, attributes={}, sequence=None)`. The assembler adds `attributes["completed_at"]` when the result is dated: UTC ISO 8601, or the source's string when it does not parse.
+`ToolCall(tool_name, input, result=None, status="pending", external_id=None, timestamp=None, attributes={}, sequence=None)`. The assembler adds `attributes["completed_at"]` when the result is dated: UTC ISO 8601, or the source's string when it does not parse. A call that starts work whose result arrives through later calls carries `attributes["background_task_id"]`, the same value on every call of that operation: Claude Code's backgrounded Bash and its output reads, Antigravity's backgrounded command.
 
 ### `ContentBlock`
 
