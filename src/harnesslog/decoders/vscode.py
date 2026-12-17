@@ -1,8 +1,5 @@
 """VS Code chat.
 
-Lifted verbatim from siftd ``adapters/vscode.py`` (siftd commit 692be278);
-imports, the source type and the harness declaration changed, and
-:func:`read_lenient` yields ``(None, unit)`` pairs as :func:`read` does, nothing else.
 This reader still opens its own source (``Harness.lines`` is False), because
 a JSONL session is a replay of patches, not one unit per line, and the decoder
 still reads the workspace's ``workspace.json``. Its decode is not a function of
@@ -21,6 +18,8 @@ session header, then one unit per request); :class:`VSCodeDecoder` turns each
 unit into canonical records; the shared assembler
 (:mod:`harnesslog.assembly`) decides where they attach.
 """
+# Lifted verbatim from siftd adapters/vscode.py (siftd commit 692be278); imports, the source
+# type and the harness declaration changed, and read_lenient yields (None, unit) pairs as read does.
 
 import json
 from collections.abc import Iterator
@@ -180,7 +179,7 @@ def read_strict(bundle: Bundle) -> Iterator[object]:
 
 
 def read_lenient(bundle: Bundle) -> Iterator[tuple[Line | None, object]]:
-    """Each unit of a session file that may still be being written (siftd's peek), as :func:`read` pairs them.
+    """Each unit of a session file that may still be being written (a peek), as :func:`read` pairs them.
 
     A line or file that does not parse is yielded as ``Malformed`` instead of
     failing the read, so a live session can still be shown. A replayed session

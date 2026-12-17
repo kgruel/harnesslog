@@ -1,4 +1,4 @@
-"""The eight decoders lifted from siftd, one module per log format.
+"""The eight decoders, one module per log format.
 
 Each module defines ``HARNESS``, a :class:`~harnesslog.harness.Harness` value.
 :data:`HARNESSES` lists them; it is a tuple, not a registry: a consumer that

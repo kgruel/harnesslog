@@ -1,14 +1,12 @@
 """Antigravity CLI.
 
-Lifted from siftd ``adapters/antigravity_cli.py`` (siftd commit 692be278). The
-decoder only decodes: :class:`AntigravityDecoder` turns each transcript step
+The decoder only decodes: :class:`AntigravityDecoder` turns each transcript step
 into canonical records, and the shared assembler (:mod:`harnesslog.assembly`)
 decides where they attach.
 
-Changed from siftd: the decoder opens nothing. The model and the workspace are
-*facts* the edge extracts (:func:`facts`) from the root's stores, with a
-caller-owned cache for the two shared ones in place of siftd's process-wide
-``functools.cache``. A background task's log is a declared side input (role
+The decoder opens nothing. The model and the workspace are *facts* the edge
+extracts (:func:`facts`) from the root's stores, with a caller-owned cache for
+the two shared ones instead of a process-wide ``functools.cache``. A background task's log is a declared side input (role
 ``tasks``: the files of the conversation's own ``tasks/`` directory), looked up
 by the name the completion notice gives, wherever the transcript was written.
 
@@ -61,6 +59,10 @@ Known gaps, each named where it is decided:
       including cancellation notices: a canceled background call keeps its
       interim output and stays pending.
 """
+# Lifted from siftd adapters/antigravity_cli.py (siftd commit 692be278). Changed: the decoder
+# opens nothing; model and workspace are facts the edge extracts, with a caller-owned cache
+# in place of siftd's process-wide functools.cache; _task_log looks the log up among the
+# captured tasks/ files where siftd opens the named path.
 
 import json
 import re
@@ -357,7 +359,7 @@ class AntigravityDecoder:
     def _task_log(self, log_path: str) -> str | None:
         """The full output of a finished background task, from the log its notice names, if captured.
 
-        siftd opens the named path. Here the log is looked up among this
+        The decoder does not open the named path. It looks the log up among this
         conversation's captured ``tasks/`` files by the path's tail
         (``brain/<id>/.system_generated/tasks/<name>``), so a transcript decodes
         the same wherever it and its logs were copied. A log of another
@@ -413,7 +415,7 @@ def _skipped(at: str | None, reason: str) -> list[Record]:
 
 
 def _planner_usage(unit: dict) -> tuple[Usage | None, dict[str, int]]:
-    """A PLANNER_RESPONSE's usage snapshot, in siftd's stored convention, or nothing when it carries none.
+    """A PLANNER_RESPONSE's usage snapshot, in the stored convention, or nothing when it carries none.
 
     Antigravity's native ``input_tokens`` EXCLUDES cache reads, so the stored input is
     the sum. ``uncached_input_sql`` (the default branch for a ``google``-source row)

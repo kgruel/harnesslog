@@ -1,7 +1,5 @@
 """OpenCode.
 
-Lifted verbatim from siftd ``adapters/opencode.py`` (siftd commit 692be278);
-imports, the source type and the harness declaration changed, nothing else.
 :class:`OpencodeDecoder` turns each row into canonical records, and the shared
 assembler (:mod:`harnesslog.assembly`) decides where they attach.
 
@@ -10,13 +8,14 @@ inside one read transaction, which is what makes rows that are still in the
 write-ahead log (``opencode.db-wal``, not yet checkpointed) visible. A bundle
 for this harness carries only the path (``Harness.lines`` is False), so its
 decode is not a function of the bundle and has no cache key. :func:`change_paths`
-names the files whose change means the database may have changed (siftd's
-change detection); it is not ``Harness.fact_sources``, which names the files
+names the files whose change means the database may have changed (change detection); it is not ``Harness.fact_sources``, which names the files
 facts are read from, and OpenCode extracts none.
 
 One database holds many sessions, so this is a container source: each session
 row is one conversation.
 """
+# Lifted verbatim from siftd adapters/opencode.py (siftd commit 692be278); imports, the source
+# type and the harness declaration changed, nothing else.
 
 import hashlib
 import json

@@ -53,8 +53,8 @@
 ## [0.1.0] - 2026-12-09
 
 - The eight decoders, the assembler, the record and tree types and the ledger,
-  lifted from siftd at commit `692be278`. siftd's 48 non-web goldens pass
-  unchanged, and its adapter tests run through a shim.
+  lifted from the original adapters at commit `692be278`. The 48 non-web goldens pass
+  unchanged, and the original adapter tests run through a shim.
 - A decode reads a `Bundle` (lines, declared side inputs, extracted facts, a
   named zone), not a path. OpenCode and VS Code are lifted verbatim and still
   open their own sources.

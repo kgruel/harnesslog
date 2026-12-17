@@ -339,19 +339,6 @@ The library never decides when to redact. It exports `CREDENTIAL` and
 capture changes byte offsets, so addresses name the redacted bytes. A wider
 policy belongs to the application (NON-5).
 
-## Consumers
-
-siftd decodes every captured source through harnesslog and folds the trees into
-a disposable index it rebuilds from captured bytes. It keeps source naming, host
-facts, erasure policy, its own session-id canonicalization, per-source
-fingerprints, and a build stamp made of `IR_VERSION` and every `Harness.version`.
-It depends on a local checkout, not the PyPI release.
-
-A second consumer archives other JSONL feeds and takes no runtime dependency. It
-copies patterns: splitting on `b"\n"` only and holding the tail, per-line byte
-decoding, a ledger, the `Follower` protocol checked against the mutants in
-`specs/follower.spock`, and golden-digest pins.
-
 ## Development
 
 ```bash
@@ -360,9 +347,8 @@ decoding, a ledger, the `Follower` protocol checked against the mutants in
 ./dev test      # pytest, including Hypothesis suites
 ./dev spec      # Follower protocol specs in specs/ (needs spock)
 ./dev check     # lint + test, plus specs when spock is installed
-./dev parity    # against siftd's adapters, with SIFTD_SRC and FROZEN set
 ```
 
-Neither CI nor `./dev check` runs `./dev parity`. The 48 golden cases under
-`tests/fixtures/adapters/` are siftd's, copied unchanged. They are in the
-repository, not in the wheel, which builds `src/harnesslog` only.
+The 48 golden cases under `tests/fixtures/adapters/` are copied unchanged from
+the adapters the decoders were lifted from. They are in the repository, not in
+the wheel, which builds `src/harnesslog` only.

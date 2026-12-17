@@ -1,18 +1,15 @@
 """Aider.
 
-Lifted from siftd ``adapters/aider.py`` (siftd commit 692be278). :func:`read_aider`
-yields the file's markdown constructs as units, :class:`AiderDecoder` turns each
-unit into canonical records, and the shared assembler (:mod:`harnesslog.assembly`)
+:func:`read_aider` yields the file's markdown constructs as units,
+:class:`AiderDecoder` turns each unit into canonical records, and the shared assembler (:mod:`harnesslog.assembly`)
 decides where they attach. Each session (delimited by ``# aider chat started
 at``) becomes a separate Conversation.
 
-Changed from siftd: the timezone is the bundle's, never the host's (a bundle
-for this harness must name one); the identity path is the bundle's (the edge
-states the resolved absolute path); and the superseded ids siftd derives from
-the spellings its database recorded stay in siftd, because they read siftd's
+The timezone is the bundle's, never the host's (a bundle for this harness must
+name one). The identity path is the bundle's (the edge states the resolved
+absolute path). The decoder derives no superseded ids, because those need a
 database and the filesystem. :func:`read_aider` keeps each header's match
-rather than matching it twice (a typing change: siftd's second match could
-not fail, but a type checker cannot see that).
+rather than matching it twice, so a type checker sees that the match exists.
 
 Aider appends every session for a project to one history file, so this is a
 session-strategy adapter: the source is a growing container of conversations,
@@ -26,6 +23,10 @@ Aider is the one supported log format that timestamps in local wall time
 with no offset, so this is the one adapter that has to resolve a zone
 rather than pass a timestamp through.
 """
+# Lifted from siftd adapters/aider.py (siftd commit 692be278). Changed: the timezone and
+# identity path come from the bundle; the superseded ids siftd derives from the spellings
+# its database recorded stay in siftd; read_aider keeps each header's match instead of
+# matching twice (a typing change: siftd's second match could not fail).
 
 import hashlib
 import re
@@ -211,8 +212,8 @@ class AiderDecoder:
     Identity. The conversation is ``aider::<digest>::<header time>``. The digest
     is of the bundle's identity path (the edge states the resolved absolute
     path), so one file reached by a relative and an absolute scan root gets one
-    id. siftd also names, as superseded candidates, the ids a file had under
-    spellings its database recorded; that reads siftd's database and stays there.
+    id. Superseded candidate ids, the ids a file had under earlier spellings, are not
+    named here. They need a database, which decoding does not read.
     A repeated header time takes ``#2``, ``#3``, ... in file order, as before.
     """
 

@@ -1,16 +1,17 @@
 """Claude Code.
 
-Lifted from siftd ``adapters/claude_code.py`` (siftd commit 692be278). The
-decoder only decodes: :class:`ClaudeDecoder` turns each JSONL line into
+The decoder only decodes: :class:`ClaudeDecoder` turns each JSONL line into
 canonical records, and the shared assembler (:mod:`harnesslog.assembly`)
 decides where they attach.
 
-Changed from siftd: the sub-agent sidecar ``agent-<id>.meta.json`` is a
-declared side input (role ``meta``), read by the edge, not opened by the
-decoder; the live-git branch fallback is gone (decoding never runs git: siftd
-applies it after assembly); peek enrichment and tool hints, which are display,
-stay in siftd. The session key comes from the path (:func:`key`).
+The sub-agent sidecar ``agent-<id>.meta.json`` is a declared side input (role
+``meta``), read by the edge, not opened by the decoder. Decoding never runs git,
+so there is no live-git branch fallback. The session key comes from the path
+(:func:`key`).
 """
+# Lifted from siftd adapters/claude_code.py (siftd commit 692be278). Changed: the sub-agent
+# sidecar is a declared side input; the live-git branch fallback is gone (siftd applies it
+# after assembly); peek enrichment and tool hints, which are display, stay in siftd.
 
 import json
 import re
@@ -438,9 +439,9 @@ class ClaudeDecoder:
         agentId, wherever each appears), so it is stated once, here. Content
         that arrived earlier belongs to the conversation this names.
 
-        siftd also states a branch here for an old log whose records carry no
-        ``gitBranch``, read from the cwd's live git state. Decoding never runs
-        git, so that fallback is siftd's to apply after assembly.
+        An old log whose records carry no ``gitBranch`` states no branch.
+        Reading one from the cwd's live git state is the caller's to do after
+        assembly, because decoding never runs git.
         """
         out: list[Record] = []
         if self._seen_message:

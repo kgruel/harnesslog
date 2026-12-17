@@ -7,9 +7,11 @@ reason, and the list only shrinks. docs/api.md has one heading per name in
 ``harnesslog.__all__``, and every module entry it lists resolves. Every ROADMAP
 id the docs and the unreleased CHANGELOG cite (``NOW-3``) is a heading or table
 row of ROADMAP.md. No tracked or new Markdown file names an absolute
-home-directory or scratchpad path.
+home-directory or scratchpad path. No Markdown file or ``src/`` docstring names
+another project or a sibling library.
 """
 
+import ast
 import importlib
 import re
 import subprocess
@@ -115,3 +117,48 @@ def test_the_local_path_check_skips_outside_a_git_checkout(tmp_path, monkeypatch
     monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
     with pytest.raises(pytest.skip.Exception):
         test_no_markdown_file_names_a_local_path()
+
+
+OTHER_PROJECT = re.compile(
+    r"siftd|stream[-_ ]?archiver|strange[-_ ]?loops|archpin|faceplate|ftsvec|platmap|rawcask|derived[-_ ]?cache|jarlift",
+    re.I,
+)
+STANDALONE_EXEMPT = ("tests/", "scripts/", "examples/")
+
+#: ``path: reason`` of a doc or docstring that must name another project. Shrink-only: an entry
+#: whose file no longer names one fails the test.
+NAMES_A_PROJECT: dict[str, str] = {}
+
+
+def _doc_texts() -> dict[str, str]:
+    """Text to check, by label: each Markdown file outside the exempt folders, each ``src/`` docstring and ``#:`` comment."""
+    git = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"]
+    out = subprocess.run(git, cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    listed = [p for p in out.split("\0") if p and not p.startswith(STANDALONE_EXEMPT)]
+    assert "README.md" in listed
+    texts = {p: (ROOT / p).read_text(encoding="utf-8") for p in listed if (ROOT / p).is_file()}
+    for path in sorted((ROOT / "src").rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        label = path.relative_to(ROOT).as_posix()
+        docs = [
+            doc
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+            and (doc := ast.get_docstring(node, clean=False))
+        ]
+        docs += [line.strip() for line in source.splitlines() if line.strip().startswith("#:")]
+        texts[label] = "\n".join(docs)
+    return texts
+
+
+def test_no_doc_names_another_project():
+    if subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT, capture_output=True).returncode != 0:
+        pytest.skip("not a git checkout (an sdist): no tracked files to enumerate")
+    found = {
+        label: sorted({m.group().lower() for m in OTHER_PROJECT.finditer(text)})
+        for label, text in _doc_texts().items()
+        if label not in NAMES_A_PROJECT and OTHER_PROJECT.search(text)
+    }
+    assert not found, f"a doc or docstring names another project; a library's docs stand alone: {found}"
+    stale = [label for label in NAMES_A_PROJECT if not OTHER_PROJECT.search(_doc_texts().get(label, ""))]
+    assert not stale, f"stale NAMES_A_PROJECT entries, remove them: {stale}"

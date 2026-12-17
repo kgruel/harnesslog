@@ -1,8 +1,6 @@
 """Reconcile Copilot CLI's cumulative session metrics with its durable per-call receipts.
-
-Lifted verbatim from siftd ``adapters/_copilot_accounting.py`` (siftd commit
-692be278); only imports changed.
 """
+# Lifted verbatim from siftd adapters/_copilot_accounting.py (siftd commit 692be278); only imports changed.
 
 from collections import Counter
 from collections.abc import Iterable

@@ -65,7 +65,7 @@ def _no_sources(path: PurePath) -> tuple[PurePath, ...]:
 class Harness:
     """One log format: how its sources are found, read and decoded.
 
-    ``name`` is the spelling siftd stores (``claude_code``); its conversations'
+    ``name`` is the stored spelling (``claude_code``); its conversations'
     ``external_id`` starts with it. ``version`` is bumped whenever this harness's
     decoded output changes, so a cache keyed on it stays honest.
 
@@ -107,7 +107,7 @@ class Harness:
     unit_per_line: bool = True
     #: True for a format that writes local wall time (Aider): a bundle must name its timezone.
     local_time: bool = False
-    #: siftd's ``DEDUP_STRATEGY = "session"``: siftd identifies what it stores by session id, not by file.
+    #: The session-dedup strategy: a store identifies what it keeps by session id, not by file.
     #: True where one file holds many sessions (Aider, OpenCode), and for Antigravity, whose path still
     #: names its one conversation (so ``key`` gives one).
     container: bool = False

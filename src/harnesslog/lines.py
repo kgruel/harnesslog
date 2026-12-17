@@ -53,7 +53,7 @@ class At:
     ``part`` is ``"unit"`` for a record decoded from a unit and ``"end"`` for one
     the decoder's ``finish()`` produced (the end of the stream decided it).
     ``unit`` is the unit's ordinal, from 0, in the order the units were decoded
-    (siftd calls it the origin); because it is a decode-order ordinal, it shifts
+    (also called the origin); because it is a decode-order ordinal, it shifts
     across erasure of earlier lines, so durable keys should use ``(At.line, At.i)``
     or ``(At.offset, At.i)`` instead. ``line`` and ``offset`` are the unit's
     first line and its byte offset; both are None for a source not read as lines

@@ -1,11 +1,11 @@
 """Codex CLI.
 
-Lifted from siftd ``adapters/codex_cli.py`` (siftd commit 692be278); only
-imports, the source type (a :class:`~harnesslog.harness.Bundle`) and the
-harness declaration changed. :class:`CodexDecoder` turns each JSONL line into
+:class:`CodexDecoder` turns each JSONL line into
 canonical records, and the shared assembler (:mod:`harnesslog.assembly`)
 decides where they attach. The session key comes from the path (:func:`key`).
 """
+# Lifted from siftd adapters/codex_cli.py (siftd commit 692be278); only imports, the source
+# type (a Bundle) and the harness declaration changed.
 
 import re
 from collections.abc import Iterator

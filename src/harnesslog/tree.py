@@ -1,11 +1,11 @@
 """The assembled session tree: Conversation -> Prompt -> Response -> ToolCall.
 
-Lifted from siftd ``domain/models.py`` (siftd commit 692be278). Pure data
-objects, decoupled from any storage. One rename: siftd's ``Harness`` metadata
-record is ``HarnessInfo`` here, because ``harnesslog.Harness`` names the
-decoder descriptor. Its fields are unchanged, so a serialized tree is too.
-siftd's ``continued_link`` (a display helper for headers) stays in siftd.
+Pure data objects, decoupled from any storage. The harness metadata record is
+``HarnessInfo``, because ``harnesslog.Harness`` names the decoder descriptor.
 """
+# Lifted from siftd domain/models.py (siftd commit 692be278). One rename: siftd's
+# Harness metadata record is HarnessInfo here. Its fields are unchanged, so a
+# serialized tree is too. siftd's continued_link (a display helper) stays in siftd.
 
 from dataclasses import dataclass, field
 
@@ -194,8 +194,7 @@ class Conversation:
     def turn_count(self) -> int:
         """Turns: one per prompt, plus the preamble turn when there is a preamble.
 
-        The parsed-conversation form of the rule the stored forms follow
-        (:func:`siftd.storage.turns.fold_turns` and the listing's ``turn_count``).
+        The parsed-conversation form of the rule a store of folded turns follows.
         """
         return len(self.prompts) + (1 if self.preamble else 0)
 

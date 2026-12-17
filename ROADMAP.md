@@ -1,9 +1,7 @@
 # Roadmap
 
 Open work for `harnesslog`. Finished work lives in [CHANGELOG.md](CHANGELOG.md).
-`tests/test_docs.py` fails when a doc cites an ID that has no row here. The
-first consumer, siftd, drives the Next order. The second consumer takes no
-runtime dependency, so no item here is its.
+`tests/test_docs.py` fails when a doc cites an ID that has no row here.
 
 ## Now
 
@@ -40,8 +38,8 @@ citations resolve:
 
 ## Next
 
-What siftd needs, in this order. Bump `IR_VERSION` or `Harness.version` with any item that changes
-decoded output or tree shape, because siftd rebuilds only when one of them changes.
+Items in the order to build them. Bump `IR_VERSION` or `Harness.version` with any item that changes
+decoded output or tree shape, because a caller that caches decoded trees rebuilds only when one of them changes.
 
 | ID | Item | Size | Gated by |
 |---|---|---|---|
@@ -54,7 +52,7 @@ decoded output or tree shape, because siftd rebuilds only when one of them chang
 
 ### Notes
 
-- **NEXT-1.** siftd stages a temporary directory per VS Code and OpenCode source.
+- **NEXT-1.** A caller that cannot hand over a path stages a temporary directory per VS Code and OpenCode source.
   Make the session file and `workspace.json` declared side roles
   (`session`, `workspace`) so `inputs()` covers them and `cache_key` stops
   raising. A `.json` session has no final newline, so as `lines` it would be one
@@ -68,14 +66,13 @@ decoded output or tree shape, because siftd rebuilds only when one of them chang
   the record that created the node. A field, not a side map. Bumps `IR_VERSION`
   to 2 and changes every key once. Sweep the "fields are unchanged" claim in
   `tree.py`.
-- **NEXT-4.** Add `stated_key` to `__all__` and `docs/api.md`. siftd re-implements
-  the parse today.
+- **NEXT-4.** Add `stated_key` to `__all__` and `docs/api.md`. A caller that needs
+  the key today re-implements the parse.
 - **NEXT-5.** Put `facts["workspace"]` on VS Code (from NEXT-1's role) and Aider,
   as Antigravity does. Undecided: `Harness.facts` is meant for large or shared
   stores, and Aider's value derives from the path alone.
 - **NEXT-6.** Stdlib-only builders for the six line formats, such as
   `testing.claude_code.user(...) -> bytes`, with no Hypothesis import at runtime.
-  siftd can use it once it pins a release that ships it.
 
 ## Later
 
@@ -83,11 +80,11 @@ Each item names the event that revives it.
 
 | ID | Item | Revive when |
 |---|---|---|
-| LATER-1 | Export `jsonl_units` and accept JSON arrays | A consumer imports `harnesslog.assembly.jsonl_units`, or the non-agent consumer reads its day files itself |
-| LATER-2 | A decoder-free `tail_lines` | The non-agent consumer tails growing files itself and its capture store does not cover them |
-| LATER-3 | Extract a generic line core (`Line`, `At`, `split_lines`, `Follower`) | A second non-agent consumer imports them |
+| LATER-1 | Export `jsonl_units` and accept JSON arrays | A caller imports `harnesslog.assembly.jsonl_units`, or reads day files itself |
+| LATER-2 | A decoder-free `tail_lines` | A caller tails growing files itself and its capture store does not cover them |
+| LATER-3 | Extract a generic line core (`Line`, `At`, `split_lines`, `Follower`) | A second caller outside agent logs imports them |
 | LATER-4 | A shared growing-file Hypothesis rule set | A third implementation of the rules appears. Ship it dev-only |
-| LATER-5 | Incremental assembly from a `Follower` | siftd's partial live assembler disagrees with `assemble` on a golden, or listing latency is measured as a problem |
+| LATER-5 | Incremental assembly from a `Follower` | A caller's partial live assembler disagrees with `assemble` on a golden, or listing latency is measured as a problem |
 | LATER-6 | Resume a `Cursor` without replaying the file | A measured resume of the largest followed log is too slow. Needs a decoder-state snapshot per format |
 | LATER-7 | The `records` function shadows the `harnesslog.records` module | The next breaking release, or a consumer reports it |
 
@@ -113,5 +110,3 @@ Each item names the event that revives it.
   `ty check --error-on-warning`. Only `./dev check` runs `spock` specs. Undecided:
   whether CI runs specs. Dropping `--fix` locally and adding `--error-on-warning`
   to CI closes the other gaps.
-- siftd resolves harnesslog from a local checkout. Pinning `harnesslog>=0.1,<0.2`
-  is siftd's change.

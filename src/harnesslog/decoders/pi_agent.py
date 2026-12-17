@@ -1,11 +1,11 @@
 """Pi Coding Agent.
 
-Lifted from siftd ``adapters/pi_agent.py`` (siftd commit 692be278); imports, the
-source type and the harness declaration changed, and siftd's identity-preflight
-helper ``_parse_records`` stays in siftd. :class:`PiDecoder` turns each JSONL
+:class:`PiDecoder` turns each JSONL
 line into canonical records, and the shared assembler
 (:mod:`harnesslog.assembly`) decides where they attach.
 """
+# Lifted from siftd adapters/pi_agent.py (siftd commit 692be278); imports, the source type and
+# the harness declaration changed, and siftd's identity-preflight helper _parse_records stays in siftd.
 
 import re
 from collections.abc import Iterator

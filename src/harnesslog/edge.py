@@ -45,7 +45,7 @@ class SideCache:
 
     Antigravity's ``history.jsonl`` and ``conversation_summaries.db`` hold every
     conversation of a root. Reading them once per source is wasteful, and
-    caching them for the life of the process (siftd's ``functools.cache``) goes
+    caching them for the life of the process (``functools.cache``) goes
     stale while they grow. An entry here is reused while the file's inode, size
     and mtime are unchanged, and those of every file named in ``also``; the
     caller decides how long the cache lives.

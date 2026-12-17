@@ -47,7 +47,7 @@ One log format as a value. Built-in ones are `harnesslog.decoders.<format>.HARNE
 | `lines` | False: the reader opens its own source (OpenCode, VS Code). No `Follower`, no cache key |
 | `unit_per_line` | False: a unit spans lines (Aider). No `Follower` |
 | `local_time` | True: a bundle must carry `tz` (Aider) |
-| `container` | siftd's session-dedup strategy. The library does not read it |
+| `container` | The session-dedup strategy of the caller's store. The library does not read it |
 
 Compares by field. Not hashable. Construction validates nothing.
 
@@ -269,7 +269,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `CONTENT_REVISION_ATTRIBUTE`
 
-`"content.revision"`. A conversation attribute siftd's ingest reads.
+`"content.revision"`. A conversation attribute a caller's ingest reads.
 
 ### `CONTENT_SOURCE_ATTRIBUTE`
 

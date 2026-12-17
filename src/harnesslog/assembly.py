@@ -1,8 +1,7 @@
 """The shared assembler: canonical records in, conversations and a ledger out.
 
-Lifted from siftd ``adapters/assembly.py`` (siftd commit 692be278). The
-assembler and the placement rules below are unchanged. What changed is the
-driving section at the end: a decode reads a :class:`~harnesslog.harness.Bundle`
+The assembler and the placement rules below are unchanged from the original
+adapters. The driving section at the end is this library's own: a decode reads a :class:`~harnesslog.harness.Bundle`
 rather than opening a path, every record carries its :class:`~harnesslog.lines.At`
 address and the line it came from, and the ledger also accounts for every line
 and names every input (see :class:`Ledger`). The inputs and the cache key over
@@ -84,6 +83,8 @@ Placement rules, which are the decisions the adapters each used to make alone:
   which events belong together, never the order between them: interleaved
   responses keep the order their calls were made in.
 """
+# Lifted from siftd adapters/assembly.py (siftd commit 692be278). The assembler and
+# the placement rules are unchanged. The driving section at the end is new.
 
 from __future__ import annotations
 
@@ -201,7 +202,7 @@ class Assembly:
         """The ids of conversations that name a session other than :attr:`key`.
 
         The path's key stays the source's identity; what the content states is
-        each conversation's ``external_id``, kept as siftd spells it. A Claude
+        each conversation's ``external_id``, kept as the log spells it. A Claude
         Code sub-agent whose records first state another session (a fork) is
         the known case. Empty when there is no key or every conversation agrees.
         """

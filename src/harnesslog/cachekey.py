@@ -1,6 +1,6 @@
 """The inputs a decode reads, and a cache key over them.
 
-New in harnesslog (siftd has no cache key). A consumer that keeps decoded
+A caller that keeps decoded
 output keys it on :func:`cache_key`: equal keys mean equal conversations from
 :func:`harnesslog.assemble`, and an equal ledger except ``lines["held"]`` (the
 held tail is not an input). The key's preimage carries :data:`IR_VERSION`, each

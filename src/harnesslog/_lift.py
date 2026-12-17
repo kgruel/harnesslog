@@ -1,9 +1,16 @@
-"""Small helpers the decoders call, lifted from siftd (commit 692be278).
+"""Small helpers the decoders call.
 
-Each function keeps its siftd body; its origin is named above it. Only what the
-decoders call is here: siftd's modules hold much more (storage helpers, display
-helpers), and those stay in siftd.
+Each function keeps its original body; its origin is named in a comment above
+it. Only what the decoders call is here.
 """
+# Lifted from siftd (commit 692be278). Each function keeps its siftd body; the
+# comment above it names its siftd module. Only what the decoders call is here:
+# siftd's modules hold much more (storage helpers, display helpers).
+# Docstring provenance moved here: siftd's adapters yield a Source where
+# find_files yields a Path; local_to_utc's tz defaulted to the host zone in siftd;
+# load_jsonl_text is siftd _jsonl.load_jsonl over text already read;
+# cache_inclusive_input_tokens uses siftd's true_input_sql convention;
+# decode_text reproduces the text siftd's Path.read_text gave its decoders.
 
 from __future__ import annotations
 
@@ -46,7 +53,7 @@ def discover_files(
     """Walk locations and glob for files, yielding each matched file's path.
 
     One file reached through two locations (one symlinked to the other) is one
-    source, yielded under the first path found. (siftd yields a ``Source``.)
+    source, yielded under the first path found.
     """
     seen: set[Path] = set()
     for location in locations or default_locations:
@@ -136,10 +143,9 @@ def to_utc(value: str) -> datetime:
 def local_to_utc(value: str, *, tz: tzinfo) -> str:
     """Render a wall-clock timestamp as an aware UTC ISO 8601 string.
 
-    ``tz`` is the zone the value was written in. siftd lets it default to the
-    host's zone; here it is required, so decoding never reads the environment
-    (the caller names the zone, and it enters the cache key). A value that
-    already carries an offset is converted, never reinterpreted. Ambiguous local
+    ``tz`` is the zone the value was written in. It is required, not defaulted to
+    the host's zone, so decoding never reads the environment (the caller names
+    the zone, and it enters the cache key). A value that already carries an offset is converted, never reinterpreted. Ambiguous local
     times resolve to the earlier instant (``fold=0``).
     """
     return _resolve(value, naive_tz=tz).isoformat()
@@ -254,7 +260,7 @@ def parse_block(block, *, filter_binary: bool = True) -> ContentBlock:
 
 
 def load_jsonl_text(text: str) -> list[dict]:
-    """The dict records of JSONL text: siftd ``_jsonl.load_jsonl`` over text already read.
+    """The dict records of JSONL text, read from text already in memory.
 
     Skips malformed lines (truncated writes, non-JSON) and non-dict records.
     """
@@ -278,7 +284,7 @@ def load_jsonl_text(text: str) -> list[dict]:
 def cache_inclusive_input_tokens(
     source: str | None, native: int | None, attributes: Mapping[str, str | int],
 ) -> int | None:
-    """Known input for a response, using siftd's ``true_input_sql`` convention."""
+    """Known input for a response, counting cache reads as part of the input."""
 
     def cache_count(key: str) -> int:
         try:
@@ -303,7 +309,7 @@ def decode_text(data: bytes, *, errors: str = "strict") -> str:
     """``data`` decoded as ``Path.read_text(encoding="utf-8", errors=...)`` decodes a file.
 
     ``read_text`` opens in text mode, which translates ``\\r\\n`` and a lone ``\\r``
-    to ``\\n``. A decoder that siftd fed a file's text is fed bytes here, so this
+    to ``\\n``. A decoder that was once fed a file's text is fed bytes here, so this
     reproduces that text exactly. Raises UnicodeDecodeError as ``read_text`` does.
     """
     return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors=errors).read()
