@@ -10,17 +10,13 @@ overlap is kept: a second claimant of any layout fails.
 from __future__ import annotations
 
 import importlib
-import os
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
-import pytest
 from conftest import BY_NAME
 from hypothesis import given
 from hypothesis import strategies as st
 
-from harnesslog.decoders import HARNESSES, copilot_cli
+from harnesslog.decoders import HARNESSES
 
 LAYOUTS: dict[str, tuple[str, ...]] = {
     "aider": ("proj/.aider.chat.history.md",),
@@ -41,31 +37,12 @@ LAYOUTS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-#: Copilot CLI's roots move to ``$COPILOT_HOME/session-state`` when it is set; each state is checked.
-COPILOT_HOMES = (None, "/srv/copilot-home")
-
-
-@contextmanager
-def _copilot_home(value: str | None) -> Iterator[None]:
-    """Reload Copilot CLI with ``$COPILOT_HOME`` set to ``value``, whatever the host has; restore it after."""
-    saved = os.environ.get("COPILOT_HOME")
-
-    def put(home: str | None) -> None:
-        if home is None:
-            os.environ.pop("COPILOT_HOME", None)
-        else:
-            os.environ["COPILOT_HOME"] = home
-        importlib.reload(copilot_cli)
-
-    put(value)
-    try:
-        yield
-    finally:
-        put(saved)
+#: Roots an environment variable selects in place of the defaults: ``$COPILOT_HOME/session-state``.
+ENV_ROOTS = {"copilot_cli": ("/srv/copilot-home/session-state",)}
 
 
 def _roots(name: str) -> list[str]:
-    return list(importlib.import_module(f"harnesslog.decoders.{name}").DEFAULT_LOCATIONS)
+    return [*importlib.import_module(f"harnesslog.decoders.{name}").DEFAULT_LOCATIONS, *ENV_ROOTS.get(name, ())]
 
 
 def _misclaimed(name: str, root: Path) -> dict[str, list[str]]:
@@ -82,33 +59,23 @@ def test_every_harness_has_layouts():
     assert set(LAYOUTS) == set(BY_NAME)
 
 
-@pytest.mark.parametrize("copilot_home", COPILOT_HOMES)
-def test_each_default_layout_is_claimed_by_its_harness_alone(copilot_home):
+def test_each_default_layout_is_claimed_by_its_harness_alone():
     misclaimed = {}
-    with _copilot_home(copilot_home):
-        for name in sorted(LAYOUTS):
-            for root in _roots(name):
-                misclaimed |= _misclaimed(name, Path(root).expanduser())
+    for name in sorted(LAYOUTS):
+        for root in _roots(name):
+            misclaimed |= _misclaimed(name, Path(root).expanduser())
     assert misclaimed == {}
 
 
 _segment = st.sampled_from(["data", "mnt", "backup", "u", "Kyle Home", "x#y", "-proj"])
 
 
-@given(st.lists(_segment, min_size=1, max_size=3), st.sampled_from(sorted(LAYOUTS)), st.sampled_from(COPILOT_HOMES), st.data())
-def test_a_layout_under_a_relocated_root_is_claimed_by_its_harness_alone(prefix, name, copilot_home, data):
+@given(st.lists(_segment, min_size=1, max_size=3), st.sampled_from(sorted(LAYOUTS)), st.data())
+def test_a_layout_under_a_relocated_root_is_claimed_by_its_harness_alone(prefix, name, data):
     """A copy of a default root elsewhere (a backup, another mount) keeps its one claimant."""
-    with _copilot_home(copilot_home):
-        root = data.draw(st.sampled_from(_roots(name)))
-        relocated = Path("/", *prefix, PurePosixPath(root.removeprefix("~/").lstrip("/")))
-        assert _misclaimed(name, relocated) == {}
-
-
-def test_the_host_copilot_home_is_restored():
-    before = (os.environ.get("COPILOT_HOME"), list(copilot_cli.DEFAULT_LOCATIONS))
-    with _copilot_home(COPILOT_HOMES[-1]):
-        pass
-    assert (os.environ.get("COPILOT_HOME"), copilot_cli.DEFAULT_LOCATIONS) == before
+    root = data.draw(st.sampled_from(_roots(name)))
+    relocated = Path("/", *prefix, PurePosixPath(root.removeprefix("~/").lstrip("/")))
+    assert _misclaimed(name, relocated) == {}
 
 
 
@@ -125,7 +92,6 @@ def test_copilot_claims_its_session_state_layout_wherever_the_root_is():
     """``session-state/<id>/events.jsonl`` is Copilot CLI's in any root, so a ``$COPILOT_HOME`` without
     ``.copilot`` needs no environment to be claimed."""
     copilot = BY_NAME["copilot_cli"]
-    with _copilot_home(None):
-        assert copilot.claims(Path("/srv/copilot-home/session-state/abc/events.jsonl"))
-        assert not copilot.claims(Path("/srv/copilot-home/session-state/abc/nested/events.jsonl"))
-        assert not copilot.claims(Path("/srv/copilot-home/abc/events.jsonl"))
+    assert copilot.claims(Path("/srv/copilot-home/session-state/abc/events.jsonl"))
+    assert not copilot.claims(Path("/srv/copilot-home/session-state/abc/nested/events.jsonl"))
+    assert not copilot.claims(Path("/srv/copilot-home/abc/events.jsonl"))

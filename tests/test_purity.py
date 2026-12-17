@@ -66,7 +66,6 @@ EDGE: dict[str, str] = {
         "decoders.vscode.discover",
     ], "discovery walks the roots"),
     "decoders.opencode.can_handle": "reads the schema of a database not named opencode.db",
-    "decoders.copilot_cli.<module>": "the default roots honour $COPILOT_HOME",
     **dict.fromkeys([
         "_lift.open_external_db",
         "decoders.antigravity_cli.facts",
@@ -242,7 +241,7 @@ def test_the_edge_list_only_shrinks():
     impure = _scan()
     stale = sorted(name for name in EDGE if name not in impure)
     assert not stale, f"listed in EDGE but no longer does I/O; remove: {stale}"
-    assert len(EDGE) <= 38
+    assert len(EDGE) <= 37
 
 
 def test_imports_are_stdlib_and_the_library_itself():

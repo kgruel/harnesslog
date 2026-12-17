@@ -116,9 +116,6 @@ class TestCopilotCliAdapter:
             env.setattr(mod.sys, "platform", "win32")
             importlib.reload(mod)
             assert any("AppData/Local/.copilot/session-state" in p for p in mod.DEFAULT_LOCATIONS)
-            env.setenv("COPILOT_HOME", "/custom/copilot")
-            importlib.reload(mod)
-            assert mod.DEFAULT_LOCATIONS == ["/custom/copilot/session-state"]
         importlib.reload(mod)
 
 
