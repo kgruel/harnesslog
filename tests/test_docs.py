@@ -279,6 +279,45 @@ def _defined_names(module: types.ModuleType) -> list[str]:
     return names
 
 
+def test_an_api_heading_is_one_code_span_that_starts_with_the_name() -> None:
+    text = "\n".join(
+        [
+            "### `Bundle`",
+            "#### `Jar.header(url, *, now=None) -> str`",
+            "### `Bundle` and `extra`",
+            "### `extra` is internal",
+            "## Module `pkg.sub`",
+            "```",
+            "### `fenced`",
+            "```",
+        ]
+    )
+    assert _api_headings(text) == (["Bundle", "Jar.header"], ["`Bundle` and `extra`", "`extra` is internal"])
+
+
+def test_defined_names_reads_every_binding_at_module_level() -> None:
+    source = "\n".join(
+        [
+            "import os",
+            "if os.name:",
+            "    A = 1",
+            "else:",
+            "    B: int = 2",
+            "try:",
+            "    C, (D, *E) = 1, (2, 3)",
+            "except ImportError:",
+            "    def F(): local = 1",
+            "with open(os.devnull) as G:",
+            "    class H:",
+            "        attribute = 1",
+            "for I in ():",
+            "    pass",
+            "type J = int",
+        ]
+    )
+    assert sorted(_defined_names(source)) == ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
+
+
 def _public_members(cls: type) -> set[str]:
     """A class's own public methods, properties and nested classes. Its fields, enum members and
     constants are data that the class's own section lists; they get no heading each."""
