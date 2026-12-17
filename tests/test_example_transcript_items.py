@@ -31,6 +31,7 @@ def _log(tmp_path):
          "timestamp": "2026-12-07T10:00:02Z", "isSidechain": True,
          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "done"}]}},
         {"type": "custom-title", "customTitle": "Push the branch", "sessionId": "0a1b2c3d"},
+        {"type": "ai-title", "aiTitle": "Pushing a branch with a token", "sessionId": "0a1b2c3d"},
     ]
     data = "".join(json.dumps(u, ensure_ascii=False) + "\n" for u in units).encode()
     path.write_bytes(data)

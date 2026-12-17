@@ -348,6 +348,22 @@ class TestClaudeCodeAdapter:
         conv = list(adapt(claude_code).parse(Source(kind="file", location=write_jsonl(tmp_path, records))))[0]
         assert conv.attributes["title"] == "Add Antigravity adapter configuration"
 
+    def test_custom_title_is_kept_apart_from_the_ai_title(self, tmp_path):
+        """A custom title is the name the person gave the session; the ai-title re-emitted after it must not
+        replace it, so each has its own attribute."""
+        records = [
+            {"type": "ai-title", "aiTitle": "Generated title", "sessionId": "s"},
+            {"type": "custom-title", "customTitle": "Push the branch", "sessionId": "s"},
+            {"type": "user", "sessionId": "s", "cwd": "/w", "timestamp": "T1", "uuid": "u1",
+             "message": {"role": "user", "content": "hi"}},
+            {"type": "ai-title", "aiTitle": "Generated later", "sessionId": "s"},
+            {"type": "custom-title", "customTitle": "", "sessionId": "s"},
+        ]
+        path = write_jsonl(tmp_path, records)
+        conv = list(adapt(claude_code).parse(Source(kind="file", location=path)))[0]
+        assert (conv.attributes["title"], conv.attributes["custom_title"]) == ("Generated later", "Push the branch")
+        assert _assembly(path).ledger.reasons[(Disposition.IGNORED, "custom-title:empty")] == 1
+
     def test_turn_duration_attaches_to_last_response(self, tmp_path):
         records = [
             {"type": "system", "subtype": "turn_duration", "durationMs": 9,
