@@ -629,11 +629,14 @@ class FollowerStateMachine(RuleBasedStateMachine):
         self.path.write_bytes(b"")
         self.partial_open, self.unpolled_truncate, self.effective_since, self.expect_file_reset = False, True, 1, True
 
+    def _hold_inode_from_reuse(self) -> None:
+        (self.root / f"pin-{self.uid}").hardlink_to(self.path)
+
     @rule(n_lines=st.integers(0, 4), with_partial=st.booleans())
     def atomic_replace(self, n_lines: int, with_partial: bool) -> None:
         self.uid += 1
         if self.path.exists():
-            (self.root / f"pin-{self.uid}").hardlink_to(self.path)
+            self._hold_inode_from_reuse()
         tmp = self.root / f"tmp-{self.uid}-{n_lines}.jsonl"
         tmp.write_bytes(b"".join(self._next_line("rep-" + "x" * 10) for _ in range(n_lines)) + (b'{"partial": true' if with_partial else b""))
         tmp.replace(self.path)

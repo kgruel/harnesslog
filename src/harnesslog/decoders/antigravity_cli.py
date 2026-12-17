@@ -632,7 +632,8 @@ def _model_from_gen_metadata(blob: bytes) -> str | None:
 
     Prefers field 1.21 (display name); falls back to the ``model_enum`` entry
     of the 1.20 string map. Returns None if neither is present or the blob is
-    malformed.
+    malformed. Antigravity publishes no schema for these blobs: the field
+    numbers were read off real ones, so the parse walks the wire format.
     """
     try:
         sub = next(
