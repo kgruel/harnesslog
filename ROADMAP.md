@@ -32,7 +32,7 @@ citations resolve:
   distinct fact value. `immutable=1` ignores un-checkpointed WAL frames, which
   `change_paths` exists to watch, so lean no. Size S.
 - **NOW-6.** `discover(h)` reads each decoder's `DEFAULT_LOCATIONS`. OpenCode's
-  defaults depend on environment per call and Copilot's at import, so one static
+  and Copilot's defaults depend on the environment per call, so one static
   field cannot hold them. Undecided. Lean remove, which touches the eight decoders, the
   custom-harness example in DESIGN.md, and `docs/api.md`. Size S.
 

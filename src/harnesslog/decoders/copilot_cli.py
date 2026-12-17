@@ -42,11 +42,8 @@ __all__ = ["HARNESS"]
 
 NAME = "copilot_cli"
 
-if copilot_home := os.environ.get("COPILOT_HOME"):
-    DEFAULT_LOCATIONS = [str(Path(copilot_home) / "session-state")]
-else:
-    legacy = "~/AppData/Local/.copilot" if sys.platform == "win32" else "~/.local/state/.copilot"
-    DEFAULT_LOCATIONS = ["~/.copilot/session-state", f"{legacy}/session-state"]
+_LEGACY = "~/AppData/Local/.copilot" if sys.platform == "win32" else "~/.local/state/.copilot"
+DEFAULT_LOCATIONS = ["~/.copilot/session-state", f"{_LEGACY}/session-state"]
 
 HARNESS_SOURCE = "multi"
 HARNESS_LOG_FORMAT = "jsonl"
@@ -80,8 +77,11 @@ _IGNORED_TYPES = frozenset({
 
 
 def discover(locations=None) -> Iterator[Path]:
-    """Every Copilot CLI event file."""
-    yield from discover_files(locations, DEFAULT_LOCATIONS, ["**/events.jsonl"])
+    """Every Copilot CLI event file. With no locations, ``$COPILOT_HOME/session-state`` replaces the defaults when set."""
+    defaults = DEFAULT_LOCATIONS
+    if not locations and (copilot_home := os.environ.get("COPILOT_HOME")):
+        defaults = [str(Path(copilot_home) / "session-state")]
+    yield from discover_files(locations, defaults, ["**/events.jsonl"])
 
 
 def key(path: PurePath) -> SessionKey | None:

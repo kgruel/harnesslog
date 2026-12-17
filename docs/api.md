@@ -484,7 +484,7 @@ Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's
 | `codex_cli` | `~/.codex/sessions`. Reads `rollout-*.jsonl` | JSON line | UUID ending `rollout-<time>-<uuid>.jsonl` |
 | `pi_agent` | `~/.pi/agent/sessions` | JSON line | UUID after `<time>_` |
 | `antigravity_cli` | `~/.gemini/antigravity-cli`. Reads `brain/<id>/.system_generated/logs/transcript_full.jsonl` or `transcript.jsonl` | step line, in step order | `<id>` |
-| `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read once at import. Reads `session-state/<id>/events.jsonl` in any root | JSON line | `<id>` |
+| `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read per call. Reads `session-state/<id>/events.jsonl` in any root | JSON line | `<id>` |
 | `aider` | `~/.aider`. Reads `.aider.chat.history.md` | markdown construct, spans lines | none |
 | `opencode` | `~/.local/share/opencode` (`$XDG_DATA_HOME/opencode` prepended, `$OPENCODE_DB` overrides, read per call). Reads `opencode.db` | row | none |
 | `vscode` | `workspaceStorage` and `globalStorage` of Code, Code - Insiders, Cursor, and Windsurf on macOS, Linux, and Windows. Reads `chatSessions/*.json` and `*.jsonl` | session header, then one request | file stem |

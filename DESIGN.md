@@ -109,8 +109,8 @@
   Every other `claims` reads only the path.
 - `discover(h)` with no roots reads each decoder module's own
   `DEFAULT_LOCATIONS`. Nothing in `src/` reads `Harness.roots` (NOW-6). Copilot
-  CLI's defaults read `$COPILOT_HOME` once at import. OpenCode's read
-  `$XDG_DATA_HOME` and `$OPENCODE_DB` on each call.
+  CLI's `discover` reads `$COPILOT_HOME`, and OpenCode's reads `$XDG_DATA_HOME`
+  and `$OPENCODE_DB`, on each call.
 
 ## Addressing
 

@@ -78,6 +78,11 @@
   `session-state/<id>/events.jsonl`, with or without `.copilot` in the path.
   Migration: open a Codex log with another name through `open_file`, which
   does not check claims.
+- **Breaking:** Copilot CLI's `discover` reads `$COPILOT_HOME` on each call,
+  as OpenCode's reads its variables, not once at import. `HARNESS.roots` and
+  the module's `DEFAULT_LOCATIONS` keep the two home-directory defaults.
+  Migration: set or clear `$COPILOT_HOME` before you call `discover`, with no
+  module reload.
 
 ### Added
 

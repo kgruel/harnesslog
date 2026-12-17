@@ -307,9 +307,8 @@ def unit_records(items):
 assert unit_records(Follower(CLAUDE, live).poll()[0]) == unit_records(records(open_file(CLAUDE, live)))
 ```
 
-- Pass roots to `discover`. Set `$COPILOT_HOME` before importing the Copilot
-  decoder. Set or clear `$XDG_DATA_HOME` and `$OPENCODE_DB`. Name zones
-  explicitly.
+- Pass roots to `discover`, or set or clear `$COPILOT_HOME`, `$XDG_DATA_HOME`
+  and `$OPENCODE_DB`. Name zones explicitly.
 - Key cached output on `(cache_key, your fold version)`.
 
 ## Add a format
