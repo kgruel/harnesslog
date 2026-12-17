@@ -261,21 +261,59 @@ def test_runnable_samples_run_in_order_in_a_fresh_directory(
 
 # --- docs/api.md -----------------------------------------------------------------------------------
 
-_API_HEADING = re.compile(r"^#{2,4} `([A-Za-z_][\w.]*)", re.M)
+_API_HEADING = re.compile(r"^#{2,4} (`.*?)[ \t]*$", re.M)
+_API_NAME = re.compile(r"`([A-Za-z_][\w.]*)(?:[(\s][^`]*)?`")
 
 
-def _defined_names(module: types.ModuleType) -> list[str]:
-    """The names a module without ``__all__`` defines at top level, read from its source."""
+def _api_headings(text: str) -> tuple[list[str], list[str]]:
+    """The name each code-span heading of ``text`` documents, and each code-span heading that is not
+    one code span starting with a name. A signature may follow the name inside the span."""
     names: list[str] = []
-    for node in ast.parse(inspect.getsource(module)).body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            names.append(node.name)
-        elif isinstance(node, ast.Assign):
-            names += [target.id for target in node.targets if isinstance(target, ast.Name)]
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.append(node.target.id)
-        elif isinstance(node, ast.TypeAlias):
-            names.append(node.name.id)
+    malformed: list[str] = []
+    for heading in _API_HEADING.findall(_outside_fences(text)):
+        if named := _API_NAME.fullmatch(heading):
+            names.append(named[1])
+        else:
+            malformed.append(heading)
+    return names, malformed
+
+
+def _defined_names(source: str) -> list[str]:
+    """The names a module's source binds at module level: by ``def``, ``class``, ``type``, assignment
+    (each name an unpacking assigns), a ``for`` target or a ``with ... as`` target, inside ``if``,
+    ``try``, ``with``, loop and ``match`` blocks too. Imports bind no name here."""
+    names: list[str] = []
+
+    def bind(target: ast.expr | None) -> None:
+        if isinstance(target, ast.Name):
+            names.append(target.id)
+        elif isinstance(target, ast.Tuple | ast.List):
+            for element in target.elts:
+                bind(element)
+        elif isinstance(target, ast.Starred):
+            bind(target.value)
+
+    def walk(body: list[ast.stmt]) -> None:
+        for node in body:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                names.append(node.name)
+                continue
+            if isinstance(node, ast.TypeAlias):
+                bind(node.name)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    bind(target)
+            elif isinstance(node, ast.AnnAssign | ast.For | ast.AsyncFor):
+                bind(node.target)
+            elif isinstance(node, ast.With | ast.AsyncWith):
+                for item in node.items:
+                    bind(item.optional_vars)
+            for field in ("body", "orelse", "finalbody"):
+                walk(getattr(node, field, []))
+            for branch in [*getattr(node, "handlers", []), *getattr(node, "cases", [])]:
+                walk(branch.body)
+
+    walk(ast.parse(source).body)
     return names
 
 
@@ -386,7 +424,7 @@ def _api_surface() -> set[str]:
     for dotted in API_MODULES:
         module = importlib.import_module(dotted)
         prefix = "" if module is package else f"{dotted}."
-        names = list(getattr(module, "__all__", None) or _defined_names(module))
+        names = list(getattr(module, "__all__", None) or _defined_names(inspect.getsource(module)))
         for name in names:
             obj = getattr(module, name, None)
             if name.startswith("_") or (module is not package and name in exported and getattr(package, name) is obj):
@@ -399,7 +437,9 @@ def _api_surface() -> set[str]:
 
 def test_api_md_documents_exactly_the_public_surface() -> None:
     assert API_MODULES[0] == PACKAGE, "API_MODULES starts with the package"
-    headings = [h for h in _API_HEADING.findall(_outside_fences(_read(ROOT, "docs/api.md"))) if h not in API_MODULES]
+    names, malformed = _api_headings(_read(ROOT, "docs/api.md"))
+    assert malformed == [], "an API heading is one code span that starts with the name"
+    headings = [h for h in names if h not in API_MODULES]
     twice = sorted(name for name, n in Counter(headings).items() if n > 1)
     assert twice == [], f"documented twice in docs/api.md: {twice}"
     surface = _api_surface()
