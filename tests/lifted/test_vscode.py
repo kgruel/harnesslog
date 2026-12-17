@@ -447,7 +447,6 @@ class TestDecoding:
         for reason in ("patch:before-root", "patch:kind-42", "patch:path-missing", "patch:no-path"):
             assert reasons[(Disposition.UNKNOWN, reason)] == 1, reason
 
-    @pytest.mark.xfail(strict=True, raises=TypeError, reason="an unhashable patch kind escapes as TypeError")
     @pytest.mark.parametrize("kind", [[], {}])
     def test_an_unhashable_patch_kind_is_counted_as_an_unknown_kind(self, tmp_path, kind):
         header = {"version": 3, "sessionId": "j", "creationDate": 1771376214522, "requests": []}

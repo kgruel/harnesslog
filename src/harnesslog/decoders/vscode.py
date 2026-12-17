@@ -93,8 +93,8 @@ TOOL_ALIASES: dict[str, str] = {
 _RAW_CONTENT_KINDS = frozenset({"inlineReference", "mcpServersStarting", "progressMessage", "warning", "command"})
 
 _PATCH_INITIAL, _PATCH_SET, _PATCH_PUSH, _PATCH_DELETE = 0, 1, 2, 3
-_PATCH_MUTATIONS = frozenset({_PATCH_SET, _PATCH_PUSH, _PATCH_DELETE})
-_FOLDED_PATCH_KINDS = _PATCH_MUTATIONS | {_PATCH_INITIAL}
+_PATCH_MUTATIONS = (_PATCH_SET, _PATCH_PUSH, _PATCH_DELETE)
+_FOLDED_PATCH_KINDS = (_PATCH_INITIAL, *_PATCH_MUTATIONS)
 
 _IGNORED_THINKING_MARKER = "thinking:marker"
 _IGNORED_RESTATED_PENDING = "tool-invocation:pending-restated"
