@@ -10,7 +10,7 @@ Open work for `harnesslog`. Finished work lives in [CHANGELOG.md](CHANGELOG.md).
 | NOW-2 | Reading a WAL-mode SQLite store writes `-wal` and `-shm` beside it, and Antigravity drops its `workspace` fact when the directory is not writable | Open for Antigravity. See notes. |
 | NOW-6 | `Harness.roots` is never read | Open. See notes. |
 
-Fixed since 0.1.0 and listed under `[Unreleased]` in the CHANGELOG, kept so its
+Fixed in 0.2.0 and listed under that version in the CHANGELOG, kept so its
 citations resolve:
 
 | ID | Item |

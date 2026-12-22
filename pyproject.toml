@@ -1,6 +1,6 @@
 [project]
 name = "harnesslog"
-version = "0.1.0"
+version = "0.2.0"
 description = "Decoders for coding-agent session logs: addressed records, assembled session trees, a complete line ledger, and a live tail"
 readme = "README.md"
 license = "MIT"

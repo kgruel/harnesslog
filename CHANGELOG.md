@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 - Every `Harness.version` is 2: conversation bounds changed for every format
   (below), so caches keyed on `cache_key` re-decode once.
 - Fixed: `started_at` and `ended_at` default to the event timestamps naming the

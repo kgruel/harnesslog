@@ -47,10 +47,10 @@ new_records, reset = tail.poll()
 
 ## Documentation
 
-- [Guide](https://github.com/kgruel/harnesslog/blob/v0.1.0/docs/guide.md): how to decode, tail, key, and cache.
-- [API reference](https://github.com/kgruel/harnesslog/blob/v0.1.0/docs/api.md): every public name, with the supported formats.
-- [DESIGN.md](https://github.com/kgruel/harnesslog/blob/v0.1.0/DESIGN.md): invariants, addressing, cache keys, and why.
-- [ROADMAP.md](https://github.com/kgruel/harnesslog/blob/v0.1.0/ROADMAP.md): open items and non-goals.
-- [CHANGELOG.md](https://github.com/kgruel/harnesslog/blob/v0.1.0/CHANGELOG.md): release history.
+- [Guide](https://github.com/kgruel/harnesslog/blob/v0.2.0/docs/guide.md): how to decode, tail, key, and cache.
+- [API reference](https://github.com/kgruel/harnesslog/blob/v0.2.0/docs/api.md): every public name, with the supported formats.
+- [DESIGN.md](https://github.com/kgruel/harnesslog/blob/v0.2.0/DESIGN.md): invariants, addressing, cache keys, and why.
+- [ROADMAP.md](https://github.com/kgruel/harnesslog/blob/v0.2.0/ROADMAP.md): open items and non-goals.
+- [CHANGELOG.md](https://github.com/kgruel/harnesslog/blob/v0.2.0/CHANGELOG.md): release history.
 
-MIT. See [LICENSE](https://github.com/kgruel/harnesslog/blob/v0.1.0/LICENSE).
+MIT. See [LICENSE](https://github.com/kgruel/harnesslog/blob/v0.2.0/LICENSE).
