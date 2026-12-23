@@ -7,7 +7,7 @@ Opt-in. Skipped unless both are set:
 
 and a Python with siftd installed is named by ``SIFTD_PYTHON`` (``./dev parity``
 builds one). Every source under the snapshot for Claude Code, Codex, Pi and
-Antigravity, and every siftd fixture for all eight formats, is decoded on both
+Antigravity, and every siftd fixture for the eight formats siftd has (not Pi Roam), is decoded on both
 sides. The complete record stream (each record with its unit), the complete
 conversations and the ledger must be equal in canonical serialization.
 
@@ -63,7 +63,7 @@ pytestmark = pytest.mark.skipif(
     not (SIFTD_SRC and FROZEN), reason="parity lane: set SIFTD_SRC and FROZEN (see ./dev parity)"
 )
 
-BY_NAME = {h.name: h for h in HARNESSES}
+BY_NAME = {h.name: h for h in HARNESSES if h.name != "pi_roam"}
 ROOT = Path(__file__).resolve().parents[2]
 SIDE = Path(__file__).resolve().parent / "siftd_side.py"
 FROZEN_ROOTS = {
@@ -115,7 +115,7 @@ def _siftd(job: dict, scratch: Path) -> list[dict]:
 
 
 def _fixture_sources(scratch: Path) -> list[dict]:
-    """siftd's own fixtures for all eight formats, read in place (SQL cases become a database in scratch)."""
+    """siftd's own fixtures for its eight formats, read in place (SQL cases become a database in scratch)."""
     import sqlite3
 
     base = Path(SIFTD_SRC) / "tests" / "fixtures"
@@ -232,10 +232,10 @@ PARTS = ("records", "conversations", "ledger")
 
 
 def test_the_copied_goldens_are_siftds(scratch):
-    """The goldens under tests/fixtures/adapters are byte-identical to siftd's (so test_golden judges siftd's)."""
+    """The goldens of siftd's formats under tests/fixtures/adapters are byte-identical to siftd's (so test_golden judges siftd's)."""
     mine = ROOT / "tests" / "fixtures" / "adapters"
     theirs = Path(SIFTD_SRC) / "tests" / "fixtures" / "adapters"
-    files = sorted(p.relative_to(mine) for p in mine.rglob("*") if p.is_file())
+    files = sorted(p.relative_to(mine) for name in BY_NAME for p in (mine / name).rglob("*") if p.is_file())
     assert len(files) == 96
     assert all((mine / f).read_bytes() == (theirs / f).read_bytes() for f in files)
 

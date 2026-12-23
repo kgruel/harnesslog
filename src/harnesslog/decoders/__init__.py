@@ -1,4 +1,4 @@
-"""The eight decoders, one module per log format.
+"""The nine decoders, one module per log format.
 
 Each module defines ``HARNESS``, a :class:`~harnesslog.harness.Harness` value.
 :data:`HARNESSES` lists them; it is a tuple, not a registry: a consumer that
@@ -13,6 +13,7 @@ from harnesslog.decoders import (
     copilot_cli,
     opencode,
     pi_agent,
+    pi_roam,
     vscode,
 )
 
@@ -25,4 +26,5 @@ HARNESSES = (
     opencode.HARNESS,
     vscode.HARNESS,
     copilot_cli.HARNESS,
+    pi_roam.HARNESS,
 )

@@ -24,7 +24,10 @@
   store's path is percent-encoded into the SQLite URI, so `#`, `?`, and `%` in it
   are literal. In a directory that is not writable, OpenCode's reader raises
   `AdapterParseError`, and Antigravity's `workspace` fact becomes `None` without
-  an error (NOW-2).
+  an error (NOW-2). Pi Roam's reader does without SQLite's part in it: it reads
+  the database file and its `-wal` as bytes, lays the committed frames over the
+  database, and opens the result in memory. It takes no lock, so it never holds
+  back the session's writer, and it needs memory for about twice the file.
 - **Decoding reads only its bundle.** A `Bundle` holds the source's lines, the
   side inputs its harness declares, the facts it extracts, and a timezone.
   Everything outside the edge is a pure function of the `Bundle`.
@@ -48,9 +51,9 @@
 - **Times stay as the source wrote them where it writes ISO 8601.** Claude Code,
   Codex CLI, Pi, Antigravity CLI, and Copilot CLI keep the source's digits
   (`CONVERTED_TIMES` in `tests/test_invariants.py` names the exceptions).
-  Converting to instants is the consumer's job. Three formats arrive converted:
-  Aider's local wall time becomes UTC using the bundle's zone, and OpenCode and
-  VS Code epoch milliseconds become UTC ISO 8601. The assembler writes a tool
+  Converting to instants is the consumer's job. Four formats arrive converted:
+  Aider's local wall time becomes UTC using the bundle's zone, and the epoch
+  milliseconds of OpenCode, VS Code, and Pi Roam become UTC ISO 8601. The assembler writes a tool
   call's `completed_at` in UTC. A format that writes local wall time
   (`Harness.local_time=True`, which is Aider) needs an explicit `tz`. Nothing
   reads the host's zone.
@@ -64,7 +67,7 @@
   `<harness>::<session>`, or `<harness>::<session>::agent::<agent>` for a
   sub-agent. `Assembly.key_disagreements` lists conversations whose stated id
   differs from the path's key, such as a forked sub-agent whose opening records
-  name another session. The path's key stays `Assembly.key`.
+  name another session, and every conversation of a Pi Roam session but its first. The path's key stays `Assembly.key`.
 - **A malformed side store names no workspace.** VS Code's `workspace.json`, and
   Antigravity's `history.jsonl` and `conversation_summaries.db`, can hold invalid
   bytes or another JSON shape. The bad line or row costs itself, and the
@@ -99,8 +102,8 @@
   outside `EDGE` fails, so does an `EDGE` function that no longer performs I/O,
   and so does an `EDGE` longer than its ceiling.
 - Imports are pinned to the standard library and `harnesslog`.
-- OpenCode (`opencode.db`) and VS Code (`chatSessions/*.json`, `*.jsonl`, and the
-  workspace's `workspace.json`) stay in `EDGE` because their readers open their
+- OpenCode (`opencode.db`), Pi Roam (`store.sqlite` and its `-wal`), and VS Code
+  (`chatSessions/*.json`, `*.jsonl`, and the workspace's `workspace.json`) stay in `EDGE` because their readers open their
   own sources (`Harness.lines` is `False`). Their decodes are not pure functions
   of `Bundle`, and `cache_key` raises `NotCacheable` for them. Their bundles hold
   only a path, and a `Follower` cannot follow them.
@@ -109,8 +112,8 @@
   Every other `claims` reads only the path.
 - `discover(h)` with no roots reads each decoder module's own
   `DEFAULT_LOCATIONS`. Nothing in `src/` reads `Harness.roots` (NOW-6). Copilot
-  CLI's `discover` reads `$COPILOT_HOME`, and OpenCode's reads `$XDG_DATA_HOME`
-  and `$OPENCODE_DB`, on each call.
+  CLI's `discover` reads `$COPILOT_HOME`, OpenCode's reads `$XDG_DATA_HOME`
+  and `$OPENCODE_DB`, and Pi Roam's reads `$XDG_DATA_HOME`, on each call.
 
 ## Addressing
 
@@ -228,7 +231,7 @@ The preimage is compact, sorted-key UTF-8 JSON:
 ## Live tailing
 
 `Follower` tails any format with `Harness.lines` and `Harness.unit_per_line`.
-That excludes Aider, OpenCode, and VS Code.
+That excludes Aider, OpenCode, VS Code, and Pi Roam.
 
 - **Caller-owned polling.** `poll() -> (records, reset)` is non-blocking. It opens
   the file before `os.fstat`, so `(st_dev, st_ino)` and size describe the opened
@@ -265,6 +268,7 @@ That excludes Aider, OpenCode, and VS Code.
 For formats that cannot be tailed by line, `decoders.vscode.read_lenient` reads an
 in-progress VS Code patch log without failing on a torn trailing patch, and
 `decoders.opencode.change_paths` names the database and its `-wal` file to watch.
+A Pi Roam session has the same two files.
 
 ## Custom harnesses
 
@@ -357,6 +361,7 @@ policy belongs to the application (NON-5).
 
 `./dev parity` needs two environment variables, which `scripts/parity.sh`
 names. Neither CI nor `./dev check` runs it: its tests skip unless those
-variables are set. The 48 golden cases under `tests/fixtures/adapters/` are copied unchanged from
-the adapters the decoders were lifted from. They are in the repository, not in
+variables are set. 48 of the golden cases under `tests/fixtures/adapters/` are copied unchanged from
+the adapters the decoders were lifted from. Pi Roam's four are recorded by
+`tests/fixtures/pi_roam/make.sh`, with an installed Pi Roam's own code. They are in the repository, not in
 the wheel, which builds `src/harnesslog` only.

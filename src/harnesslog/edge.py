@@ -125,7 +125,7 @@ def open_file(
     ignored otherwise; nothing here reads the host's zone. ``identity_path`` is
     the path such a format digests into its ids; it defaults to the resolved
     absolute path. A harness whose reader opens its own source (OpenCode,
-    VS Code) gets a bundle of the path alone.
+    VS Code, Pi Roam) gets a bundle of the path alone.
     """
     path = Path(path)
     if harness.local_time and tz is None:
@@ -200,8 +200,8 @@ class Follower:
     across two polls keep file order.
 
     Only a harness whose reader yields one unit per line can be followed
-    (``Harness.unit_per_line``). Aider's units span lines; OpenCode and VS Code
-    readers open their own sources.
+    (``Harness.unit_per_line``). Aider's units span lines; the OpenCode, VS Code
+    and Pi Roam readers open their own sources.
     """
 
     def __init__(

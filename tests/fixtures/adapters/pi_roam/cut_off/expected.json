@@ -1,0 +1,144 @@
+[
+  {
+    "attributes": {
+      "machine": "potting shed"
+    },
+    "ended_at": "2026-12-07T10:03:46+00:00",
+    "external_id": "pi_roam::cut_off",
+    "harness": {
+      "display_name": "Pi Roam",
+      "log_format": "sqlite",
+      "name": "pi_roam",
+      "source": "multi"
+    },
+    "prompts": [
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Tell me about watering."
+            }
+          }
+        ],
+        "external_id": "pi_roam::cut_off::entry::7",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "961",
+              "cache_read_input_tokens": "0",
+              "cost": "0",
+              "stop_reason": "aborted"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "This answer is stopped long before it could "
+                }
+              }
+            ],
+            "external_id": "pi_roam::cut_off::entry::11",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 1,
+            "timestamp": "2026-12-07T10:00:53+00:00",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 29
+            }
+          }
+        ],
+        "sequence": 0,
+        "timestamp": "2026-12-07T10:00:19+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Water the trays."
+            }
+          }
+        ],
+        "external_id": "pi_roam::cut_off::entry::12",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "26",
+              "cache_read_input_tokens": "961",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "tool_use",
+                "content": {
+                  "id": "c1",
+                  "input": {
+                    "code": "await tools.bash({ command: 'water --tray 1' })"
+                  },
+                  "name": "codemode"
+                }
+              }
+            ],
+            "external_id": "pi_roam::cut_off::entry::15",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 3,
+            "timestamp": "2026-12-07T10:02:29+00:00",
+            "tool_calls": [
+              {
+                "external_id": "c1",
+                "input": {
+                  "code": "await tools.bash({ command: 'water --tray 1' })"
+                },
+                "sequence": 4,
+                "timestamp": "2026-12-07T10:02:29+00:00",
+                "tool_name": "codemode"
+              },
+              {
+                "attributes": {
+                  "parent_tool_call_id": "c1"
+                },
+                "external_id": "c1/c1",
+                "input": {
+                  "command": "water --tray 1"
+                },
+                "sequence": 5,
+                "timestamp": "2026-12-07T10:03:46+00:00",
+                "tool_name": "bash"
+              }
+            ],
+            "usage": {
+              "input_tokens": 961,
+              "output_tokens": 17
+            }
+          }
+        ],
+        "sequence": 2,
+        "timestamp": "2026-12-07T10:01:54+00:00"
+      }
+    ],
+    "session_usage": [
+      {
+        "cache_creation_tokens": 987,
+        "cache_read_tokens": 961,
+        "input_tokens": 1948,
+        "model": "faux-large",
+        "output_tokens": 46
+      }
+    ],
+    "started_at": "2026-12-07T10:00:19+00:00",
+    "workspace_path": "/work/greenhouse"
+  }
+]
