@@ -73,6 +73,8 @@ _IGNORED_ITEM_TYPES = frozenset({
     "ghost_snapshot",
     "tool_search_call",
     "tool_search_output",
+    "additional_tools",
+    "configuration_update",
 })
 _IGNORED_EVENT_TYPES = frozenset({
     "item_completed",
@@ -136,7 +138,7 @@ class CodexDecoder:
     | `response_item/message:developer` | Ignored (`response_item/message:developer`) | Permissions, skill and multi-agent instructions the harness gives the model. |
     | `response_item/reasoning` | ResponseRec (thinking blocks, keyed by the item id when stated), or Ignored (`response_item/reasoning:no-summary`) | Only the summary is renderable; the encrypted content is opaque. Most items have an empty summary. |
     | `response_item/function_call` | ResponseRec (tool_use block) and ToolCallRec, both keyed by the item id when stated | A response of its own, holding the call. Arguments are JSON; a non-object is kept as `{"raw": ...}`. |
-    | `response_item/function_call_output` | ToolResultRec | Pairs with its call by `call_id`, in either order. |
+    | `response_item/function_call_output` | ToolResultRec, or PromptRec when it has a name and no `call_id` | Pairs with its call by `call_id`, in either order. See Standalone outputs, below. |
     | `response_item/custom_tool_call` | ResponseRec (tool_use block) and ToolCallRec, both keyed by the item id when stated | As `function_call`; its input is a raw string, kept as `{"raw": ...}`. |
     | `response_item/custom_tool_call_output` | ToolResultRec | As `function_call_output`. |
     | `response_item/web_search_call` | Ignored | A web search without a result record; not stored today. |
@@ -144,8 +146,11 @@ class CodexDecoder:
     | `response_item/ghost_snapshot` | Ignored | A workspace snapshot for undo. |
     | `response_item/tool_search_call` | Ignored | A tool lookup; not stored today. |
     | `response_item/tool_search_output` | Ignored | The result of a tool lookup; not stored today. |
+    | `response_item/additional_tools` | Ignored | Definitions of the tools the model may call, as a developer message states them for others. |
+    | `response_item/configuration_update` | Ignored | A reasoning-effort setting. It names no model; `turn_context` does. |
     | `event_msg/token_count` | UsageRec, or Ignored (`event_msg/token_count:no-info`, `:no-last-usage`, `:re-emitted`) | One API call's `last_token_usage`. Codex re-logs the previous event with the same cumulative total; a total that did not move is not a new call. |
     | `event_msg/task_complete` | PatchRec on the latest response, or Ignored (`event_msg/task_complete:no-response`, `:no-duration`) | The turn's durations. One per turn, so the later one wins. |
+    | `event_msg/thread_goal_updated` | Meta (`goal`), or Ignored (`event_msg/thread_goal_updated:no-objective`) | The objective the thread was set to work toward; the last one wins. |
     | `event_msg/user_message` | Ignored | The same text as the `response_item/message:user` it echoes. |
     | `event_msg/agent_message` | Ignored | An echo of an assistant `response_item`. |
     | `event_msg/agent_reasoning` | Ignored | An echo of reasoning summaries; some texts appear nowhere else and are not stored today. |
@@ -181,6 +186,14 @@ class CodexDecoder:
     unkeyed. The decoder never groups items:
     no field says which model call an item belongs to, so a grouping would be a
     guess. A call attaches to the response its item opened.
+
+    Standalone outputs. A ``function_call_output`` with a name and no
+    ``call_id`` answers no call. Codex gives the model text from outside the
+    thread in that shape: a goal's objective, a message from another thread. It
+    can start a turn, and for other models Codex writes the same text as a user
+    message. So it is a prompt with ``meta_text`` blocks, as injected context
+    is, named ``<namespace>.<name>``. With no name either, nothing says what it
+    is, and it stays Unknown.
 
     Usage. Each counted ``token_count`` is one increment that attaches to the
     latest response, or waits for the next one. The assembler sums the increments.
@@ -298,7 +311,10 @@ class CodexDecoder:
         if item in ("function_call_output", "custom_tool_call_output"):
             call_id = payload.get("call_id")
             if not isinstance(call_id, str) or not call_id:
-                return [Unknown(reason=f"response_item/{item}:no-call_id")]
+                source = _standalone_source(payload) if item == "function_call_output" else None
+                if source is None:
+                    return [Unknown(reason=f"response_item/{item}:no-call_id")]
+                return [PromptRec(at=at, content=_hidden(_content(payload.get("output")), source))]
             return [ToolResultRec(at=at, call_id=call_id, result={"output": payload.get("output", "")})]
         if isinstance(item, str) and item in _IGNORED_ITEM_TYPES:
             return [Ignored(reason=f"response_item/{item}")]
@@ -310,8 +326,7 @@ class CodexDecoder:
             content = _content(payload.get("content"))
             injected = _injected_marker(content)
             if injected is not None:
-                content = [hide_from_text_search(block, injected) if block.block_type == "text" else block
-                           for block in content]
+                content = _hidden(content, injected)
             return [PromptRec(at=at, content=content)]
         if role == "assistant":
             return [self._response(at, _item_key(payload), _content(payload.get("content")))]
@@ -354,6 +369,12 @@ class CodexDecoder:
             if not attributes:
                 return [Ignored(reason="event_msg/task_complete:no-duration")]
             return [PatchRec(at=at, attributes=attributes)]
+        if event == "thread_goal_updated":
+            goal = payload.get("goal")
+            objective = goal.get("objective") if isinstance(goal, dict) else None
+            if not isinstance(objective, str) or not objective:
+                return [Ignored(reason="event_msg/thread_goal_updated:no-objective")]
+            return [Meta(at=at, attributes={"goal": objective})]
         if isinstance(event, str) and event in _IGNORED_EVENT_TYPES:
             return [Ignored(reason=f"event_msg/{event}")]
         return [Unknown(reason=f"event_msg:{event}")]
@@ -416,6 +437,19 @@ def _content(blocks) -> list[ContentBlock]:
     return out
 
 
+def _hidden(content: list[ContentBlock], source: str) -> list[ContentBlock]:
+    """``content`` with each text block kept from user-text search, ``source`` naming who injected it."""
+    return [hide_from_text_search(block, source) if block.block_type == "text" else block for block in content]
+
+
+def _standalone_source(payload: dict) -> str | None:
+    """What a ``function_call_output`` that answers no call says it came from; None when it does not say."""
+    name, namespace = payload.get("name"), payload.get("namespace")
+    if not isinstance(name, str) or not name:
+        return None
+    return f"{namespace}.{name}" if isinstance(namespace, str) and namespace else name
+
+
 def _injected_marker(content: list[ContentBlock]) -> str | None:
     """The harness marker a user message opens with, or None when a person wrote it.
 
@@ -471,7 +505,7 @@ def native(unit: dict) -> str | None:
 HARNESS = Harness(
     name=NAME,
     info=HarnessInfo(name=NAME, source=HARNESS_SOURCE, log_format=HARNESS_LOG_FORMAT, display_name=HARNESS_DISPLAY_NAME),
-    version=2,
+    version=3,
     roots=tuple(DEFAULT_LOCATIONS),
     read=read,
     decoder=decoder,

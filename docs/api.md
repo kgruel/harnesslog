@@ -309,7 +309,7 @@ The union of the twelve record types below, excluding `Malformed`.
 
 ### `harnesslog.records.LineageRec`
 
-`LineageRec(at, kind, parent, anchor=None)`. `kind`: `subagent`, `fork`, `resume`, `branch`.
+`LineageRec(at, kind, parent, anchor=None)`. `kind`: `subagent`, `fork`, `resume`, `branch`. One that names its own conversation is `IGNORED`.
 
 ### `harnesslog.records.Ignored`
 
@@ -446,9 +446,19 @@ Side input `meta`: `<stem>.meta.json`, which only a sub-agent's log has.
 
 Conversation attribute `title` is the last `ai-title`, which Claude Code generates. `custom_title` is the last `custom-title`, the name the person gave the session. Each keeps its own key, so a later `ai-title` does not replace a custom title.
 
+Conversation attribute `continued_in` is the id of the session a fork carried this one into, spelled as an `external_id`. That session's own log may be absent. When it is present, it states the link back as `fork` lineage.
+
+Response attribute `away_summary` is a recap written for a person who had been away, on the response it follows. It is not a turn: no request the logs record holds it.
+
 ### `harnesslog.decoders.codex_cli.HARNESS`
 
+Conversation attribute `goal` is the last objective the thread was set to work toward.
+
+A `function_call_output` with a name and no `call_id` is a prompt, not a tool result: text from outside the thread, in `meta_text` blocks whose `meta_source` is `<namespace>.<name>`.
+
 ### `harnesslog.decoders.pi_agent.HARNESS`
+
+Conversation attribute `title` is the last name the session was given, by a person or an extension. It is `""` after the name was cleared.
 
 ### `harnesslog.decoders.antigravity_cli.HARNESS`
 

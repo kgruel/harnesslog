@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+- `Harness.version` is 3 for Claude Code, Codex CLI and Pi, whose decoded
+  output changes (below). Caches keyed on `cache_key` re-decode those logs once.
+
+### Added
+
+- Claude Code:
+  - `system/away_summary`, the recap written for a person who had been away, is
+    the attribute `away_summary` of the response it follows.
+  - `derived-from` names the parent of a forked session as `fork` lineage. The
+    other sessions it lists (`clear`, `compact`, a `launch` that names none) are
+    `Ignored` as `derived-from:<via>`, because none of their conversation is
+    carried over. A `resume` of a session that is not the fork's parent stays
+    `Unknown`.
+  - `continued-in` is the conversation attribute `continued_in`: the id of the
+    session a fork carried this one into.
+- Codex CLI:
+  - A `function_call_output` that has a name and no `call_id` is a prompt with
+    `meta_text` blocks. Codex gives the model text from outside the thread in
+    that shape, and it answers no call. With no name it stays `Unknown`.
+  - `event_msg/thread_goal_updated` is the conversation attribute `goal`.
+- Pi: `session_info` is the conversation attribute `title`. The last name wins,
+  and an empty one clears it.
+- Nine kinds that were `Unknown` are bookkeeping, and are `Ignored` by name.
+  Claude Code: `api-request-route`, `call-started`, `data-flow-incomplete`,
+  `data-flow-records`, `session-owner`, `tools-used` and
+  `system/scheduled_task_fire`. Codex CLI: `response_item/additional_tools` and
+  `response_item/configuration_update`. A started call whose `tool_use` block
+  the log never got is counted as `call-started:no-tool_use` (ROADMAP LATER-8).
+
 ### Changed
 
 - A conversation is never its own parent: the assembler counts a lineage link

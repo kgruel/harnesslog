@@ -89,6 +89,7 @@ class PiDecoder:
     |---|---|---|
     | `session` | Meta (workspace) | The header. Its id names the conversation (`finish()` states it, the last header's id, as the file's one name). |
     | `model_change` | Meta (model, provider) | Model context for later responses. |
+    | `session_info` | Meta (`title`) | The name shown for the session, set by the person or an extension. The last one wins, and an empty or absent name clears it. |
     | `message`, role `user` | PromptRec | A human turn. String content is one text block, not one per character. |
     | `message`, role `assistant` | ResponseRec, then one ToolCallRec per `toolCall` block | The usage and cost of the message. Thinking is kept as text; a `toolCall` block is the call. |
     | `message`, role `toolResult` | ToolResultRec | Pairs to its call by `toolCallId`. Images are kept as binary-filtered placeholders in the result's `content`. |
@@ -134,6 +135,9 @@ class PiDecoder:
             return [Meta(at=at, workspace_path=unit.get("cwd") or None)]
         if kind == "model_change":
             return [Meta(at=at, model=unit.get("modelId") or None, provider=_provider(unit.get("provider")))]
+        if kind == "session_info":
+            name = unit.get("name")
+            return [Meta(at=at, attributes={"title": name.strip() if isinstance(name, str) else ""})]
         if kind == "message":
             return self._message(unit, at)
         if kind == "usage":
@@ -309,7 +313,7 @@ def default_session(bundle: Bundle) -> Session:
 HARNESS = Harness(
     name=NAME,
     info=HarnessInfo(name=NAME, source=HARNESS_SOURCE, log_format=HARNESS_LOG_FORMAT, display_name=HARNESS_DISPLAY_NAME),
-    version=2,
+    version=3,
     roots=tuple(DEFAULT_LOCATIONS),
     read=read,
     decoder=decoder,
