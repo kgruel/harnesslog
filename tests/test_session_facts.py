@@ -1,0 +1,300 @@
+"""Records about a session rather than in it: lineage, titles, recaps, goals and bookkeeping.
+
+Each property puts such records anywhere in a log and compares the assembled
+conversation with the one the log gives without them. All text is made up.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+from conftest import BY_NAME
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from harnesslog import Bundle, assemble
+from harnesslog.assembly import Assembly
+from harnesslog.records import Disposition
+from harnesslog.tree import Conversation
+
+CLAUDE, CODEX, PI = BY_NAME["claude_code"], BY_NAME["codex_cli"], BY_NAME["pi_agent"]
+TS = "2026-12-07T10:00:00.000Z"
+OWN = "s1"
+
+_SETTINGS = settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+
+
+def _assemble(harness, path: str, units: list[dict]) -> Assembly:
+    return assemble(Bundle.of(harness, path, b"".join(json.dumps(u).encode() + b"\n" for u in units)))
+
+
+def _claude(units: list[dict]) -> Assembly:
+    return _assemble(CLAUDE, f"projects/-w/{OWN}.jsonl", units)
+
+
+def _only(assembly: Assembly) -> Conversation:
+    (conversation,) = assembly.conversations
+    return conversation
+
+
+def _reasons(assembly: Assembly, disposition: Disposition) -> dict[str, int]:
+    return {reason: n for (d, reason), n in assembly.ledger.reasons.items() if d == disposition}
+
+
+def _without(conversation: Conversation, *, attributes: tuple[str, ...] = (), lineage: bool = False) -> Conversation:
+    """``conversation`` less the facts a property adds on purpose, wherever they sit."""
+    bare = copy.deepcopy(conversation)
+    if lineage:
+        bare.lineage = ()
+    responses = [*bare.preamble, *(r for p in bare.prompts for r in p.responses)]
+    for holder in (bare, *responses):
+        for name in attributes:
+            holder.attributes.pop(name, None)
+    return bare
+
+
+def _user(n: int, **extra) -> dict:
+    return {"type": "user", "sessionId": OWN, "uuid": f"u{n}", "timestamp": TS,
+            "message": {"role": "user", "content": f"ask {n}"}, **extra}
+
+
+def _reply(n: int) -> dict:
+    return {"type": "assistant", "sessionId": OWN, "uuid": f"a{n}", "timestamp": TS,
+            "message": {"role": "assistant", "id": f"m{n}", "model": "m", "content": [
+                {"type": "text", "text": f"answer {n}"},
+                {"type": "tool_use", "id": f"t{n}", "name": "Bash", "input": {"command": "ls"}}]}}
+
+
+_talk = st.lists(st.sampled_from(["user", "meta", "reply"]), min_size=1, max_size=6).map(
+    lambda kinds: [_reply(n) if k == "reply" else _user(n, **({"isMeta": True} if k == "meta" else {}))
+                   for n, k in enumerate(kinds)]
+)
+
+
+def _mixed(draw, talk: list[dict], extra: list[dict]) -> list[dict]:
+    """``talk`` and ``extra``, each in its own order, interleaved."""
+    takes = draw(st.permutations([True] * len(talk) + [False] * len(extra)))
+    left, right = iter(talk), iter(extra)
+    return [next(left) if take else next(right) for take in takes]
+
+
+# --- Claude Code: lineage
+
+
+_ids = st.sampled_from([OWN, "p1", "p2", None])
+_vias = st.sampled_from(["fork", "resume", "clear", "compact", "launch", "not-seen-yet", ["fork"], {}, 1])
+_derivations = st.lists(
+    st.tuples(st.sampled_from(["claude_code_session", "unknown"]), _ids, _vias), min_size=1, max_size=4
+)
+
+
+def _derived_from(entries) -> dict:
+    return {"type": "derived-from", "v": 1, "sessionId": OWN,
+            "sessions": [{"type": t, "id": i, "via": v} for t, i, v in entries]}
+
+
+def _forked_from(rows) -> str | None:
+    """The parent, from the rules alone: the last fork a row names is its own, and the first row to name another counts."""
+    for entries in rows:
+        named = [i for t, i, v in entries if v == "fork" and t == "claude_code_session" and i]
+        if named and named[-1] != OWN:
+            return named[-1]
+    return None
+
+
+@_SETTINGS
+@given(st.data(), _talk, st.lists(_derivations, max_size=3), st.lists(_ids, max_size=2))
+def test_a_session_is_linked_to_its_fork_parent_and_never_to_itself(data, talk, rows, targets):
+    extra = [_derived_from(entries) for entries in rows]
+    extra += [{"type": "continued-in", "sessionId": OWN, "timestamp": TS, "continuedInSessionId": t} for t in targets]
+    assembly = _claude(_mixed(data.draw, talk, extra))
+    conversation = _only(assembly)
+
+    parent = _forked_from(rows)
+    assert [(link.kind, link.parent) for link in conversation.lineage] == (
+        [("fork", f"claude_code::{parent}")] if parent else []
+    )
+    others = [t for t in targets if t not in (OWN, None)]
+    assert conversation.attributes.get("continued_in") == (f"claude_code::{others[-1]}" if others else None)
+    assert _without(conversation, attributes=("continued_in",), lineage=True) == _only(_claude(talk))
+    named = sum(n for (kind, d), n in assembly.ledger.dispositions.items()
+                if kind in ("LineageRec", "Ignored", "Unknown", "Meta"))
+    assert named == sum(map(len, rows)) + len(targets)  # one record for each session a row names
+
+
+def test_a_fork_starts_from_its_parents_list_and_its_own_fork_is_the_last():
+    inherited = [("claude_code_session", "grandparent", "clear"), ("claude_code_session", "older", "fork")]
+    own = [("claude_code_session", "parent", "fork"), ("claude_code_session", "parent", "resume")]
+    again = [*inherited, *own, ("claude_code_session", OWN, "compact")]
+    assembly = _claude([_derived_from([*inherited, *own]), _user(0), _reply(1), _derived_from(again)])
+    (link,) = _only(assembly).lineage
+    assert (link.kind, link.parent) == ("fork", "claude_code::parent")
+    assert _reasons(assembly, Disposition.UNKNOWN) == {}
+
+
+@pytest.mark.parametrize("entry", [
+    ("claude_code_session", "elsewhere", "resume"),
+    ("claude_code_session", "elsewhere", "launch"),
+    ("claude_code_session", "elsewhere", "not-seen-yet"),
+    ("unknown", "elsewhere", "fork"),
+    ("claude_code_session", "elsewhere", None),
+])
+def test_a_derivation_nothing_explains_stays_unknown(entry):
+    assembly = _claude([_derived_from([entry]), _user(0)])
+    assert _only(assembly).lineage == ()
+    assert _reasons(assembly, Disposition.UNKNOWN) == {f"derived-from:{entry[2]}": 1}
+
+
+def test_a_copied_continued_in_names_no_successor():
+    """A fork copies its parent's records. Copied with the parent's id, the record names the log it is now in."""
+    copied = {"type": "continued-in", "sessionId": "parent", "timestamp": TS, "continuedInSessionId": OWN}
+    assembly = _claude([copied, _user(0)])
+    assert "continued_in" not in _only(assembly).attributes
+    assert _reasons(assembly, Disposition.IGNORED) == {"continued-in:self": 1}
+
+
+# --- Claude Code: recaps
+
+
+@_SETTINGS
+@given(st.data(), _talk, st.integers(0, 3))
+def test_a_recap_is_kept_on_the_response_it_follows(data, talk, count):
+    extra = [{"type": "system", "subtype": "away_summary", "sessionId": OWN, "timestamp": TS, "content": f"recap {i}"}
+             for i in range(count)]
+    units = _mixed(data.draw, talk, extra)
+    expected: dict[str, str] = {}
+    early = 0
+    latest = None
+    for unit in units:
+        if unit["type"] == "assistant":
+            latest = f"claude_code::{unit['uuid']}"
+        elif unit["type"] == "system":
+            if latest is None:
+                early += 1
+            else:
+                expected[latest] = unit["content"]
+    assembly = _claude(units)
+    conversation = _only(assembly)
+    responses = [*conversation.preamble, *(r for p in conversation.prompts for r in p.responses)]
+    assert {r.external_id: r.attributes["away_summary"] for r in responses if "away_summary" in r.attributes} == expected
+    assert _reasons(assembly, Disposition.IGNORED).get("system:away_summary:no-response", 0) == early
+    assert assembly.ledger.count(Disposition.ORPHAN) == 0
+    assert _without(conversation, attributes=("away_summary",)) == _only(_claude(talk))
+
+
+# --- Bookkeeping
+
+
+_CLAUDE_BOOKKEEPING = [
+    {"type": "session-owner", "accountUuid": "x", "organizationUuid": "y"},
+    {"type": "api-request-route", "provider": "x", "credential": "y"},
+    {"type": "data-flow-records", "v": 1, "records": [{"response_id": "x", "listed": ["y"]}]},
+    {"type": "data-flow-incomplete", "v": 1, "codes": [9]},
+    {"type": "tools-used", "tools": ["Bash"]},
+    {"type": "system", "subtype": "scheduled_task_fire", "content": "x", "prompt": "y", "timestamp": TS},
+]
+
+
+@_SETTINGS
+@given(st.data(), _talk, st.lists(st.sampled_from(_CLAUDE_BOOKKEEPING), max_size=6))
+def test_claude_bookkeeping_changes_only_the_ledger(data, talk, extra):
+    assembly = _claude(_mixed(data.draw, talk, extra))
+    assert assembly.conversations == _claude(talk).conversations
+    assert assembly.ledger.count(Disposition.UNKNOWN) == 0
+    assert sum(_reasons(assembly, Disposition.IGNORED).values()) == len(extra)
+
+
+@_SETTINGS
+@given(st.data(), _talk, st.sets(st.integers(0, 7)))
+def test_a_started_call_adds_no_call_and_is_counted_when_its_block_is_missing(data, talk, started):
+    extra = [{"type": "call-started", "sessionId": OWN, "timestamp": TS, "toolUseId": f"t{n}", "name": "Bash",
+              "input": {"command": "ls"}} for n in sorted(started)]
+    assembly = _claude(_mixed(data.draw, talk, extra))
+    assert assembly.conversations == _claude(talk).conversations
+    written = {n for n, unit in enumerate(talk) if unit["type"] == "assistant"}
+    reasons = _reasons(assembly, Disposition.IGNORED)
+    assert reasons.get("call-started", 0) == len(started)
+    assert reasons.get("call-started:no-tool_use", 0) == len(started - written)
+
+
+def _item(**payload) -> dict:
+    return {"type": "response_item", "timestamp": TS, "payload": payload}
+
+
+def _codex(units: list[dict]) -> Assembly:
+    return _assemble(CODEX, "sessions/rollout-s1.jsonl", units)
+
+
+_CODEX_META = {"type": "session_meta", "timestamp": TS, "payload": {"id": "s1", "cwd": "/w"}}
+_codex_talk = st.lists(st.sampled_from(["user", "assistant"]), min_size=1, max_size=5).map(
+    lambda roles: [_CODEX_META, *(_item(type="message", role=r, content=[{"type": "input_text", "text": f"{r} {n}"}])
+                                  for n, r in enumerate(roles))]
+)
+
+
+@_SETTINGS
+@given(st.data(), _codex_talk, st.lists(st.sampled_from([
+    _item(type="additional_tools", role="developer", tools=[{"type": "namespace", "name": "x"}]),
+    _item(type="configuration_update", reasoning={"effort": "high"}),
+]), max_size=4))
+def test_codex_bookkeeping_changes_only_the_ledger(data, talk, extra):
+    assembly = _codex(_mixed(data.draw, talk, extra))
+    assert assembly.conversations == _codex(talk).conversations
+    assert assembly.ledger.count(Disposition.UNKNOWN) == 0
+
+
+# --- Codex: input shaped as a tool result, and the thread's goal
+
+
+@pytest.mark.parametrize("output", ["the goal", [{"type": "input_text", "text": "the goal"}]])
+@pytest.mark.parametrize(("source", "named"), [
+    ({"name": "goal_objective", "namespace": "agent"}, "agent.goal_objective"),
+    ({"name": "goal_objective"}, "goal_objective"),
+])
+def test_an_output_that_answers_no_call_is_an_injected_prompt(output, source, named):
+    assembly = _codex([_CODEX_META, _item(type="function_call_output", output=output, **source),
+                       _item(type="message", role="assistant", content=[{"type": "output_text", "text": "on it"}])])
+    (prompt,) = _only(assembly).prompts
+    (block,) = prompt.content
+    assert (block.block_type, block.content["meta_text"], block.content["meta_source"]) == ("meta_text", "the goal", named)
+    assert "text" not in block.content and len(prompt.responses) == 1
+
+
+@pytest.mark.parametrize("payload", [
+    {"type": "function_call_output", "output": "x"},
+    {"type": "custom_tool_call_output", "output": "x", "name": "n"},
+])
+def test_an_output_with_no_call_id_that_names_no_source_stays_unknown(payload):
+    assembly = _codex([_CODEX_META, _item(type="message", role="user", content="go"), _item(**payload)])
+    assert _reasons(assembly, Disposition.UNKNOWN) == {f"response_item/{payload['type']}:no-call_id": 1}
+
+
+@_SETTINGS
+@given(st.data(), _codex_talk, st.lists(st.sampled_from(["", "first goal", "second goal"]), max_size=3))
+def test_the_last_goal_is_the_conversations(data, talk, goals):
+    extra = [{"type": "event_msg", "timestamp": TS, "payload": {
+        "type": "thread_goal_updated", "threadId": "s1", "goal": {"objective": g, "status": "active"}}} for g in goals]
+    conversation = _only(_codex(_mixed(data.draw, talk, extra)))
+    stated = [g for g in goals if g]
+    assert conversation.attributes.get("goal") == (stated[-1] if stated else None)
+    assert _without(conversation, attributes=("goal",)) == _only(_codex(talk))
+
+
+# --- Pi: the session's name
+
+
+@_SETTINGS
+@given(st.data(), st.lists(st.sampled_from([" first ", "second", "", None]), max_size=4))
+def test_pi_keeps_the_last_name_and_an_empty_one_clears_it(data, names):
+    talk = [{"type": "session", "id": "s1", "timestamp": TS, "cwd": "/w"},
+            {"type": "message", "id": "e1", "timestamp": TS, "message": {"role": "user", "content": "hi"}}]
+    extra = [{"type": "session_info", "id": f"n{i}", "timestamp": TS, **({} if name is None else {"name": name})}
+             for i, name in enumerate(names)]
+    path = ".pi/agent/sessions/--w--/s1.jsonl"
+    assembly = _assemble(PI, path, _mixed(data.draw, talk, extra))
+    conversation = _only(assembly)
+    assert conversation.attributes.get("title") == ((names[-1] or "").strip() if names else None)
+    assert _without(conversation, attributes=("title",)) == _only(_assemble(PI, path, talk))
+    assert assembly.ledger.count(Disposition.UNKNOWN) == 0

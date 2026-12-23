@@ -176,6 +176,8 @@ class TestRecordTable:
                                "total_token_usage": {"input_tokens": 1}}
         if kind == "event_msg" and ptype == "task_complete":
             payload["duration_ms"] = 5
+        if kind == "event_msg" and ptype == "thread_goal_updated":
+            payload["goal"] = {"objective": "g"}
         return {"type": kind, "timestamp": "T", "payload": payload}
 
     def test_every_record_type_is_named_and_the_table_matches_the_code(self):

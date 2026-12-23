@@ -104,6 +104,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
     call_slot: dict[int, int] = {}
     call_res: dict[int, R.ToolResultRec] = {}
     lineage: list[T.Lineage] = []
+    own_id = next((r.external_id for r in seg if isinstance(r, R.Session)), DEFAULT_SESSION.external_id)
     timeline: list[tuple[str | None, int | None, str | None]] = []
 
     def mark(r: R.Record, d: D, why: str | None = None) -> None:
@@ -276,7 +277,9 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
             if rec.at is not None:
                 timeline.append((None, None, rec.at))
             cont = rec.kind in T.CONTAINMENT_KINDS
-            if any((lk.kind in T.CONTAINMENT_KINDS) == cont for lk in lineage):
+            if rec.parent == own_id:
+                mark(rec, D.IGNORED, "names the conversation itself")
+            elif any((lk.kind in T.CONTAINMENT_KINDS) == cont for lk in lineage):
                 mark(rec, D.IGNORED, "conversation already has a parent")
             else:
                 lineage.append(T.Lineage(rec.kind, rec.parent, rec.anchor))
@@ -455,7 +458,7 @@ class AssemblerStateMachine(RuleBasedStateMachine):
     def session_usage(self, models) -> None:
         self._feed(R.SessionUsageRec(totals=[T.SessionModelUsage(m, input_tokens=5, output_tokens=2) for m in models]))
 
-    @rule(at=TIMES, kind=st.sampled_from(["subagent", "fork", "resume", "branch"]), parent=st.sampled_from(["pA", "pB"]),
+    @rule(at=TIMES, kind=st.sampled_from(["subagent", "fork", "resume", "branch"]), parent=st.sampled_from(["pA", "pB", "t::s1", "t::s2", DEFAULT_SESSION.external_id]),
           anchor=st.sampled_from([None, "a1"]))
     def lineage(self, at, kind, parent, anchor) -> None:
         self._feed(R.LineageRec(at=at, kind=kind, parent=parent, anchor=anchor))

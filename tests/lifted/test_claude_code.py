@@ -540,8 +540,9 @@ class TestDecoding:
         decoder = claude_code.ClaudeDecoder(Source(kind="file", location=Path("/x/s.jsonl")))
         for name, _ in rows:
             kind, _, subtype = name.partition("/")
-            unit = {"type": kind, **({"subtype": subtype, "durationMs": 1} if subtype else {}), "aiTitle": "t",
-                    "parentSessionId": "p"}
+            unit = {"type": kind, **({"subtype": subtype, "durationMs": 1, "content": "x"} if subtype else {}),
+                    "aiTitle": "t", "parentSessionId": "p", "continuedInSessionId": "c",
+                    "sessions": [{"type": "claude_code_session", "id": "p", "via": "fork"}]}
             if kind in ("user", "assistant"):
                 unit["message"] = {"role": kind, "content": "x"}
             records = decoder.decode(unit)

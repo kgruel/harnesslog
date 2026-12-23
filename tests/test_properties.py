@@ -43,6 +43,8 @@ _REC_TYPES = [
     "message", "session", "model_change", "USER_INPUT", "PLANNER_RESPONSE", "RUN_COMMAND",
     "SYSTEM_MESSAGE", "ERROR_MESSAGE", "session.start", "user.message", "assistant.message",
     "tool.execution_complete", "session.usage_record", "session.shutdown", "token_count",
+    "derived-from", "continued-in", "call-started", "session_info", "away_summary",
+    "function_call_output", "thread_goal_updated",
 ]
 _LEAF = st.one_of(
     st.none(), st.booleans(), st.integers(-10, 100), st.floats(allow_nan=False, allow_infinity=False),
@@ -57,7 +59,8 @@ _JVAL = st.recursive(
                 "type", "subtype", "role", "message", "content", "payload", "data", "timestamp",
                 "created_at", "uuid", "id", "sessionId", "step_index", "source", "status", "tool_calls",
                 "usage", "model", "name", "input", "arguments", "call_id", "info", "last_token_usage",
-                "output", "toolRequests", "toolUsage",
+                "output", "toolRequests", "toolUsage", "sessions", "via", "continuedInSessionId", "toolUseId",
+                "namespace", "goal", "objective",
             ]),
             c, max_size=4,
         ),
@@ -69,6 +72,8 @@ _ADV_JSON = st.one_of(
     st.fixed_dictionaries({"type": st.sampled_from(_REC_TYPES)}, optional={
         "timestamp": _LEAF, "created_at": _LEAF, "step_index": _LEAF, "status": _LEAF,
         "message": _JVAL, "payload": _JVAL, "data": _JVAL, "content": _JVAL, "tool_calls": _JVAL,
+        "subtype": st.sampled_from(_REC_TYPES), "sessions": _JVAL, "continuedInSessionId": _LEAF,
+        "toolUseId": _LEAF, "name": _LEAF,
     }),
 )
 
