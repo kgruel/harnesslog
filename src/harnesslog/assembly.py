@@ -908,6 +908,26 @@ def records(bundle: Bundle) -> Iterator[tuple[At, Record, Line | None]]:
     return _decode(bundle, bundle.harness.read(bundle))
 
 
+def conversation_lines(bundle: Bundle) -> dict[str, list[int]]:
+    """Which lines of a journal (:attr:`Harness.journal`) hold each conversation, by its external id and in order.
+
+    To erase the conversation is to erase these, all of them. The line that
+    names it is not among them: it holds ids and no text, and with it what the
+    conversation says later still has its place.
+    """
+    found: dict[str, list[int]] = {}
+    lines: list[int] = []
+    names: int | None = None
+    for _, rec, line in records(bundle):
+        if line is None:
+            continue
+        if isinstance(rec, Session):
+            lines, names = found.setdefault(rec.external_id, []), line.n
+        elif line.n != names and lines[-1:] != [line.n]:
+            lines.append(line.n)
+    return {of: sorted(held) for of, held in found.items()}
+
+
 def _decode(bundle: Bundle, units: Iterable[tuple[Line | None, Any]]) -> Iterator[tuple[At, Record, Line | None]]:
     h = bundle.harness
     if h.local_time and bundle.tz is None:

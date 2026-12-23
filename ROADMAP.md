@@ -64,8 +64,9 @@ decoded output or tree shape, because a caller that caches decoded trees rebuild
 - **NEXT-2.** Same shape as NEXT-1, with roles `db` and `wal`.
   `sqlite3.Connection.deserialize` loads the main image only and loses
   un-checkpointed WAL frames. Staging files inside `read` is I/O outside `EDGE`.
-  `harnesslog._wal` now applies WAL frames in Python, for Pi Roam. Undecided:
-  read OpenCode's `db` and `wal` roles through it, and give Pi Roam the same roles.
+  `harnesslog._wal` now applies WAL frames in Python, for Pi Roam. Lean: a
+  `Harness.journal` for OpenCode, as Pi Roam has ([Journals](DESIGN.md#journals)),
+  in place of the roles.
 - **NEXT-3.** Add `at: At | None = None` to `Prompt`, `Response`, and `ToolCall`:
   the record that created the node. A field, not a side map. Bumps `IR_VERSION`
   to 2 and changes every key once.

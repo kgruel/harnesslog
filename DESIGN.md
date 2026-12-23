@@ -24,7 +24,7 @@
   store's path is percent-encoded into the SQLite URI, so `#`, `?`, and `%` in it
   are literal. In a directory that is not writable, OpenCode's reader raises
   `AdapterParseError`, and Antigravity's `workspace` fact becomes `None` without
-  an error (NOW-2). Pi Roam's reader does without SQLite's part in it: it reads
+  an error (NOW-2). Pi Roam's journal does without SQLite's part in it: it reads
   the database file and its `-wal` as bytes, lays the committed frames over the
   database, and opens the result in memory. It takes no lock, so it never holds
   back the session's writer, and it needs memory for about twice the file.
@@ -102,8 +102,8 @@
   outside `EDGE` fails, so does an `EDGE` function that no longer performs I/O,
   and so does an `EDGE` longer than its ceiling.
 - Imports are pinned to the standard library and `harnesslog`.
-- OpenCode (`opencode.db`), Pi Roam (`store.sqlite` and its `-wal`), and VS Code
-  (`chatSessions/*.json`, `*.jsonl`, and the workspace's `workspace.json`) stay in `EDGE` because their readers open their
+- OpenCode (`opencode.db`) and VS Code (`chatSessions/*.json`, `*.jsonl`, and the
+  workspace's `workspace.json`) stay in `EDGE` because their readers open their
   own sources (`Harness.lines` is `False`). Their decodes are not pure functions
   of `Bundle`, and `cache_key` raises `NotCacheable` for them. Their bundles hold
   only a path, and a `Follower` cannot follow them.
@@ -228,10 +228,45 @@ The preimage is compact, sorted-key UTF-8 JSON:
 - `lines=False` harnesses raise `NotCacheable`. A change to the preimage bumps
   `v`.
 
+## Journals
+
+A database changes in its middle, so a copy of it an hour later is a whole copy
+more. `Harness.journal` turns such a source into lines that only grow at the end,
+and Pi Roam's is the first. `journal(path, so_far)` compares the rows with the
+lines so far and gives one line for each row that is new or says something else,
+then one line that names them:
+
+```
+{"row":"entries/7","conversation":1,"record":{…}}
+{"captured":[["entries/7","5f0c9a…"],["documents/3.9",null]],"left_out":{…}}
+```
+
+- **The last line of a row is what it says now.** The reader puts the rows in the
+  order of their conversations. Lines that a later one replaces, and the
+  `captured` lines, are `IGNORED` as `superseded` and `captured`.
+- **It decodes as the database does**, after any commits and captures between
+  them: the same records, but for those two kinds (`tests/test_pi_roam.py`).
+- **Nothing new adds nothing.** `left_out` counts what a journal does not have. It
+  goes with other news and is none itself.
+- **A row that is gone is said to be**, by its name with `null`. Its lines stay, and
+  are no longer decoded. Pi Roam deletes no record itself, but a file can be put
+  back from a backup.
+- **Erasure keeps the names.** `conversation_lines` gives the lines to blank for a
+  conversation: those between its `Session` and the next, but for the `Session`'s
+  own. That one and the `captured` lines hold ids and sums, no text. What was
+  erased is then known, and is written again only when its row changes.
+  `said_again` finds it in another journal of the session. If the last line of
+  a row is erased, an older line of it does not come back in its place.
+- **A record is kept as its own text**, so a later version can read more of it.
+
+A capture reads the whole source and the whole journal. Only what is kept, and
+what is sent elsewhere, grows with what changed.
+
 ## Live tailing
 
 `Follower` tails any format with `Harness.lines` and `Harness.unit_per_line`.
-That excludes Aider, OpenCode, VS Code, and Pi Roam.
+That excludes Aider, OpenCode, VS Code, and Pi Roam. To follow a Pi Roam
+session, `open_file` it again when its files change.
 
 - **Caller-owned polling.** `poll() -> (records, reset)` is non-blocking. It opens
   the file before `os.fstat`, so `(st_dev, st_ino)` and size describe the opened
@@ -335,7 +370,7 @@ Optional `Harness` fields:
 - `tool_aliases`: format-specific tool names to canonical names. The library does
   not apply it.
 - Flags: `lines=True`, `unit_per_line=True`, `local_time=False`,
-  `container=False`.
+  `container=False`, `journal=None`.
 
 ## Scope and redaction
 

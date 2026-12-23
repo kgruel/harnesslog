@@ -20,6 +20,7 @@ from hypothesis import strategies as st
 import harnesslog as hl
 from harnesslog._lift import epoch_ms_to_iso
 from harnesslog.decoders import pi_roam
+from harnesslog.records import Record
 
 PI_ROAM = BY_NAME["pi_roam"]
 CASES = ["contexts", "cut_off", "subagents", "turns"]
@@ -47,17 +48,23 @@ def _assemble(path: Path) -> hl.Assembly:
     return hl.assemble(hl.open_file(PI_ROAM, path))
 
 
-def _rows(conn: sqlite3.Connection) -> int:
-    tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")]
-    return sum(conn.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0] for table in tables)
-
-
 def _accounted(path: Path, conn: sqlite3.Connection) -> hl.Assembly:
-    """Decode, having checked that every row became a unit and every unit at least one record."""
+    """Decode, having checked that every row has a line or is counted as left out, and every line gives a record.
+    Of a table nobody knows, one line has the name."""
     bundle = hl.open_file(PI_ROAM, path)
-    units = Counter(at.unit for at, _, _ in hl.records(bundle))
-    assert set(units) == set(range(_rows(conn)))
-    return hl.assemble(bundle)
+    said = [json.loads(line.data) for line in bundle.lines]
+    tables = {row[0]: conn.execute(f'SELECT count(*) FROM "{row[0]}"').fetchone()[0]
+              for row in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'").fetchall()}
+    strange = {f"tables/{table}" for table in tables if not table.startswith(("chord_", "pi.harness.durable:"))}
+    names = [line["row"] for line in said if "row" in line]
+    assert strange <= set(names) and len(set(names)) == len(names)
+    left_out = sum(said[-1]["left_out"].values()) if said else 0
+    known = sum(n for table, n in tables.items() if f"tables/{table}" not in strange)
+    assert known == len(names) - len(strange) + left_out
+    assert {line.n for _, _, line in hl.records(bundle) if line} == {line.n for line in bundle.lines}
+    assembly = hl.assemble(bundle)
+    assert assembly.ledger.units == len(bundle.lines) == sum(assembly.ledger.lines.values())
+    return assembly
 
 
 def _unknown(assembly: hl.Assembly) -> dict[str, int]:
@@ -105,6 +112,15 @@ def test_a_record_with_any_part_replaced_is_still_accounted_for(data):
         _accounted(path, conn)
 
 
+def test_a_record_written_on_several_lines_is_read_the_same():
+    with _session("turns") as (path, conn):
+        whole = _assemble(path)
+        for table in RECORDS:
+            for number, raw in conn.execute(f"SELECT id, record FROM {_table(table)}").fetchall():
+                conn.execute(f"UPDATE {_table(table)} SET record = ? WHERE id = ?", (json.dumps(json.loads(raw), indent=1), number))
+        assert _accounted(path, conn).conversations == whole.conversations
+
+
 @_SETTINGS
 @given(st.sampled_from(RECORDS), st.one_of(st.text(max_size=20), st.just("[" * 100_000), _json.map(json.dumps)))
 def test_a_record_that_is_no_json_object_is_named_and_the_others_are_read(table, raw):
@@ -129,7 +145,7 @@ def test_a_kind_nobody_knows_is_named_in_the_ledger(kind, what):
     with _session("turns") as (path, conn):
         if what == "documents":
             conn.execute("UPDATE chord_documents SET kind = ? WHERE kind = 'pi.inbox'", (kind,))
-            reasons = {f"document:{kind}": 1, f"revision:{kind}": 1}
+            reasons = {f"document:{kind}": 1}
         else:
             old = {"entries": "pi.things.request", "tasks": "pi.generation"}[what]
             changed = conn.execute(f"UPDATE {_table(what)} SET record = json_set(record, '$.kind', ?) "
@@ -387,7 +403,7 @@ def test_a_store_with_nothing_committed_holds_no_conversation(tmp_path):
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_a_running_session_is_read_beside_its_writer_and_its_snapshot_reads_the_same(case, tmp_path):
+def test_a_running_session_is_read_beside_its_writer(case):
     with _session(case) as (path, conn):
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA wal_autocheckpoint=0")
@@ -397,14 +413,123 @@ def test_a_running_session_is_read_beside_its_writer_and_its_snapshot_reads_the_
         conn.execute(f"DELETE FROM {_table('entries')}")
         before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in path.parent.iterdir()}
         live = _assemble(path)
-        copied = tmp_path / "workers" / case / "store.sqlite"
-        copied.parent.mkdir(parents=True)
-        copied.write_bytes(pi_roam.snapshot(path))
         assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in path.parent.iterdir()} == before
     assert "store.sqlite-wal" in before
     assert "Later." in json.dumps(canonical(live.conversations))
-    assert canonical(_assemble(copied).conversations) == canonical(live.conversations)
-    assert [p.name for p in copied.parent.iterdir()] == ["store.sqlite"]
+    assert len(live.conversations) == len(golden_expected("pi_roam", case))
+
+
+# --- the journal ---------------------------------------------------------------------------------
+
+#: A journal's own lines, which a decode names and a database does not have.
+_ITS_OWN = {"captured", "superseded"}
+
+
+def _said(bundle: hl.Bundle) -> list[Record]:
+    return [record for _, record, _ in hl.records(bundle) if getattr(record, "reason", None) not in _ITS_OWN]
+
+
+def _add(journal: list[hl.Line], path: Path) -> list[hl.Line]:
+    """The lines a capture of the session adds, checked to be whole ones."""
+    offset = sum(len(line.data or b"") for line in journal)
+    added, held = hl.split_lines(pi_roam.journal(path, journal), first=len(journal) + 1, offset=offset)
+    assert held == b""
+    return added
+
+
+_HARNESS_TABLES = [_table(name) for name in RECORDS]
+_step = st.one_of(
+    st.tuples(st.just("come"), st.integers(1, 25)),
+    st.tuples(st.just("change"), st.integers(0, 10**6)),
+    st.tuples(st.just("go"), st.integers(0, 10**6)),
+    st.tuples(st.just("settle"), st.just(0)),
+    st.tuples(st.just("capture"), st.just(0)),
+)
+
+
+@settings(_SETTINGS, max_examples=100)
+@given(st.sampled_from(CASES), st.lists(_step, max_size=14))
+def test_a_journal_kept_up_with_a_session_decodes_as_its_database_does(case, steps):
+    """The session's rows come in as they were made, change, settle and go, with a capture at any points between."""
+    with _session(case) as (path, conn):
+        coming: list[tuple[int, str, tuple]] = []
+        for table in [*_HARNESS_TABLES, "chord_documents", "chord_revisions"]:
+            coming += [(row[0], table, tuple(row)) for row in conn.execute(f"SELECT * FROM {table}")]
+            conn.execute(f"DELETE FROM {table}")
+        coming.sort(key=lambda row: row[0])
+        whole = {(table, row[0]): row[-3 if table in _HARNESS_TABLES else -1] for _, table, row in coming}
+        journal: list[hl.Line] = []
+
+        def capture() -> None:
+            journal.extend(_add(journal, path))
+            assert _add(journal, path) == []
+            kept, live = hl.Bundle(PI_ROAM, path, tuple(journal)), hl.open_file(PI_ROAM, path)
+            assert _said(kept) == _said(live)
+            assert hl.assemble(kept).conversations == hl.assemble(live).conversations
+            assert hl.cache_key(kept) == hl.cache_key(hl.Bundle.of(PI_ROAM, path, b"".join(line.data for line in journal)))
+            of: dict[int, set[int]] = {}
+            for line in journal:
+                said = json.loads(line.data)
+                if "row" in said and not said["row"].startswith("conversations/"):
+                    of.setdefault(said["conversation"], set()).add(line.n)
+            for name, lines in hl.conversation_lines(kept).items():
+                assert set(lines) >= of.get(int(name.partition("::agent::")[2] or 1), set())
+
+        for what, n in [*steps, ("settle", 0), ("come", len(coming)), ("capture", 0)]:
+            there = [(table, row[0]) for table in _HARNESS_TABLES for row in conn.execute(f"SELECT id FROM {table}")]
+            if what == "come":
+                for _, table, row in coming[:n]:
+                    conn.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})", row)
+                del coming[:n]
+            elif what == "change" and there:
+                table, number = there[n % len(there)]
+                conn.execute(f"UPDATE {table} SET record = json_set(record, '$.changed', ?) WHERE id = ?", (n, number))
+            elif what == "go" and there:
+                table, number = there[n % len(there)]
+                conn.execute(f"DELETE FROM {table} WHERE id = ?", (number,))
+                conn.execute("DELETE FROM chord_revisions WHERE document_id = (SELECT max(document_id) FROM chord_revisions)")
+            elif what == "settle":
+                for table, number in there:
+                    conn.execute(f"UPDATE {table} SET record = ? WHERE id = ?", (whole[table, number], number))
+            elif what == "capture":
+                capture()
+
+
+@pytest.mark.parametrize("case", ["contexts", "subagents"])
+def test_a_conversation_erased_from_a_journal_is_gone_and_stays_away(case):
+    """The others read as they did, but for the name an agent has only in the words of the one that sent it."""
+    with _session(case) as (path, conn):
+        whole = hl.open_file(PI_ROAM, path)
+        before = {c.external_id: c for c in hl.assemble(whole).conversations}
+        for name, lines in hl.conversation_lines(whole).items():
+            left = [hl.Line(line.n, line.offset, None) if line.n in lines else line for line in whole.lines]
+            after = {c.external_id: c for c in hl.assemble(hl.Bundle(PI_ROAM, path, tuple(left))).conversations}
+            assert set(after) == set(before) - {name}
+            for other, conversation in after.items():
+                assert conversation.prompts == before[other].prompts
+                assert conversation.lineage == before[other].lineage
+            assert _add(left, path) == []
+
+        main = [hl.Line(line.n, line.offset, None) if line.n in hl.conversation_lines(whole)[f"pi_roam::{case}"] else line
+                for line in whole.lines]
+        conn.execute(f"UPDATE {_table('entries')} SET record = json_set(record, '$.model[0].content[1].text', 'Said later.') "
+                     "WHERE id = 7")
+        added = _add(main, path)
+        assert [json.loads(line.data).get("row") for line in added] == ["entries/7", None]
+        again = hl.assemble(hl.Bundle(PI_ROAM, path, (*main, *added))).conversations[0]
+        assert [p.content[0].content["text"] for p in again.prompts] == ["Said later."] and again.preamble == []
+
+
+def test_a_journal_has_each_record_as_it_was_written_and_says_what_it_leaves_out():
+    with _session("turns") as (path, conn):
+        data = pi_roam.journal(path)
+        kinds = {kind for (kind,) in conn.execute("SELECT kind FROM chord_documents WHERE id IN (SELECT document_id FROM chord_revisions)")}
+        for table in RECORDS:
+            for number, raw in conn.execute(f"SELECT id, record FROM {_table(table)}"):
+                assert f'{{"row":"{table}/{number}",'.encode() in data and f'"record":{raw}}}\n'.encode() in data
+        left_out = json.loads(data.splitlines()[-1])["left_out"]
+        assert {what for what in left_out if what.startswith("document:")} == {f"document:{k}" for k in kinds & pi_roam.LEFT_OUT}
+        assert kinds - pi_roam.LEFT_OUT == {"pi.agent", "pi.usage"}
 
 
 # --- where sessions are --------------------------------------------------------------------------

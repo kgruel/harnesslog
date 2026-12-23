@@ -91,7 +91,7 @@ cwd = {json.loads(raw.data).get("cwd") for _at, _rec, raw in records(snap) if ra
 assert "/work/proj" in cwd
 ```
 
-OpenCode, VS Code, and Pi Roam units have no line. Key them on the event's `external_id`.
+OpenCode and VS Code units have no line. Key them on the event's `external_id`.
 
 ## Account for every line and record
 
@@ -207,8 +207,8 @@ Redacting before capture changes byte offsets ([DESIGN.md](../DESIGN.md#scope-an
 
 ## Handle errors
 
-`DecodeError` is the base of the library's errors. OpenCode, VS Code, and Pi
-Roam have no cache key and raise on `cache_key`. [api.md](api.md) lists what each call raises.
+`DecodeError` is the base of the library's errors. OpenCode and VS Code have no
+cache key and raise on `cache_key`. [api.md](api.md) lists what each call raises.
 
 ```python runnable
 from harnesslog import DecodeError, NotCacheable
