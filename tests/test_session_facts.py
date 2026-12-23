@@ -282,6 +282,54 @@ def test_the_last_goal_is_the_conversations(data, talk, goals):
     assert _without(conversation, attributes=("goal",)) == _only(_codex(talk))
 
 
+# --- Pi: the session it came from
+
+
+_PI_ID = "0a1b2c3d-0000-7000-8000-000000000001"
+_PI_PARENTS = {
+    None: None,
+    f"/home/a/.pi/agent/sessions/--w--/2026-12-06T09-00-00-000Z_{_PI_ID}.jsonl": _PI_ID,
+    f"C:\\Users\\a\\.pi\\agent\\sessions\\--w--\\2026-12-06T09-00-00-000Z_{_PI_ID}.jsonl": _PI_ID,
+    "/w/2026-12-06T09-00-00-000Z_my_own-id.2.jsonl": "my_own-id.2",
+    "/w/2026-12-06T09-00-00-000Z_s1.jsonl": "s1",
+    "/w/notes.jsonl": None,
+    "/w/2026-12-06T09-00-00-000Z_.jsonl": None,
+}
+_TAG = 'You are an agent.\n\n<active_agent name="demo"/>\n'
+
+
+@_SETTINGS
+@given(st.sampled_from(list(_PI_PARENTS)), st.booleans(),
+       st.sampled_from([None, "preamble", "project_context", "later prompt", "user"]))
+def test_pi_states_only_the_relation_the_log_shows(path, copied, tag):
+    """A sub-agent is folded under its parent and erased with it, so nothing less than the tag its extension writes counts."""
+    def units(parent):
+        header = {"type": "session", "version": 3, "id": "s1", "timestamp": TS, "cwd": "/w"}
+        system = {"role": "system", "sections": {"preamble": "p", **({tag: _TAG} if tag in ("preamble", "project_context") else {})}}
+        entries = [
+            {"type": "model_change", "id": "e1", "timestamp": "2026-12-06T08:00:00.000Z" if copied else TS},
+            {"type": "message", "id": "e2", "timestamp": "2026-12-06T08:00:01.000Z" if copied else TS, "message": system},
+            {"type": "label", "id": "e3", "timestamp": "2026-12-06T08:00:02.000Z" if copied else TS, "targetId": "e2"},
+            {"type": "message", "id": "e4", "timestamp": TS,
+             "message": {"role": "user", "content": _TAG if tag == "user" else "hi"}},
+        ]
+        if tag == "later prompt":
+            entries.append({"type": "message", "id": "e5", "timestamp": TS,
+                            "message": {"role": "system", "sections": {"preamble": _TAG}}})
+        return [{**header, **({} if parent is None else {"parentSession": parent})}, *entries]
+
+    log = ".pi/agent/sessions/--w--/s1.jsonl"
+    conversation = _only(_assemble(PI, log, units(path)))
+    parent = _PI_PARENTS[path]
+    linked = parent is not None and parent != "s1"
+    relation = {(True, False): "subagent", (False, True): "fork"}.get((tag == "preamble", copied)) if linked else None
+    assert [(k.kind, k.parent, k.anchor) for k in conversation.lineage] == (
+        [(relation, f"pi_agent::{parent}", "e2" if relation == "fork" else None)] if relation else []
+    )
+    assert conversation.attributes.get("parent_session") == (f"pi_agent::{parent}" if linked and not relation else None)
+    assert _without(conversation, attributes=("parent_session",), lineage=True) == _only(_assemble(PI, log, units(None)))
+
+
 # --- Pi: the session's name
 
 

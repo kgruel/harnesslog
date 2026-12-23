@@ -24,6 +24,12 @@
   - `event_msg/thread_goal_updated` is the conversation attribute `goal`.
 - Pi: `session_info` is the conversation attribute `title`. The last name wins,
   and an empty one clears it.
+- Pi: the header's `parentSession` is read. A session the sub-agent extension
+  started has `subagent` lineage, and one that copies its parent's entries has
+  `fork` lineage. Pi writes the same field for a new session opened from an old
+  one. Where the log does not show the relation, the parent is the conversation
+  attribute `parent_session`. The parent's id comes from the name of its file,
+  which need not exist.
 - Nine kinds that were `Unknown` are bookkeeping, and are `Ignored` by name.
   Claude Code: `api-request-route`, `call-started`, `data-flow-incomplete`,
   `data-flow-records`, `session-owner`, `tools-used` and

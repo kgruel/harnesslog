@@ -460,6 +460,8 @@ A `function_call_output` with a name and no `call_id` is a prompt, not a tool re
 
 Conversation attribute `title` is the last name the session was given, by a person or an extension. It is `""` after the name was cleared.
 
+A session's parent is `subagent` lineage when the log's first prompt carries the sub-agent extension's tag, and `fork` lineage when the log holds entries older than its header. When it shows neither, or both, conversation attribute `parent_session` is the parent's id, spelled as an `external_id`, and says nothing about the relation.
+
 ### `harnesslog.decoders.antigravity_cli.HARNESS`
 
 Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's SQLite stores and `history.jsonl`. The fact readers return an empty value on `sqlite3.Error`, propagate `OSError` from an unreadable `history.jsonl`, and skip a bad line or row.

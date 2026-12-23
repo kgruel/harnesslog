@@ -60,7 +60,7 @@ _JVAL = st.recursive(
                 "created_at", "uuid", "id", "sessionId", "step_index", "source", "status", "tool_calls",
                 "usage", "model", "name", "input", "arguments", "call_id", "info", "last_token_usage",
                 "output", "toolRequests", "toolUsage", "sessions", "via", "continuedInSessionId", "toolUseId",
-                "namespace", "goal", "objective",
+                "namespace", "goal", "objective", "parentSession", "sections",
             ]),
             c, max_size=4,
         ),

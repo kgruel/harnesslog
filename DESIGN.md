@@ -79,9 +79,9 @@
   you discovered from, not by the first match in `HARNESSES`.
 - **A live stream never names its conversation.** Claude Code, Codex CLI, Pi, and
   Copilot CLI state their `Session` in `finish()`, and a `Follower` never runs
-  `finish()`. Copilot's usage receipts and Claude's sub-agent sidecar and lineage
-  records arrive there too. Name the session from `Follower.bundle.key` and read
-  the sidecar from `Follower.bundle.side`.
+  `finish()`. Copilot's usage receipts, Pi's lineage, and Claude's sub-agent
+  sidecar and lineage records arrive there too. Name the session from
+  `Follower.bundle.key` and read the sidecar from `Follower.bundle.side`.
 - **Aider ids follow `identity_path`.** The id is
   `aider::<digest of identity_path>::<header time>`. Moving the project or
   reading it through another mount renames every conversation unless you pin

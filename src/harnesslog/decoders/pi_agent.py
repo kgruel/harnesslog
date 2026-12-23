@@ -14,6 +14,7 @@ from harnesslog.assembly import read_jsonl
 from harnesslog.harness import Bundle, Harness, SessionKey
 from harnesslog.records import (
     Ignored,
+    LineageRec,
     Meta,
     PromptRec,
     Record,
@@ -66,6 +67,15 @@ def key(path: PurePath) -> SessionKey:
     return SessionKey(NAME, match.group(1) if match else path.stem)
 
 
+#: How pi names a session's file, in a path written on any system: ``<time>_<session id>.jsonl``.
+_NAMED_SESSION = re.compile(
+    r"(?:.*[/\\])?\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\.jsonl"
+)
+
+#: The tag pi's sub-agent extension puts in the prompt of every session it starts for an agent.
+_SUBAGENT_TAG = re.compile(r'<active_agent name="[^"\n]*"/>')
+
+
 def native(unit: dict) -> str | None:
     """The entry's own ``id`` (pi links entries by it)."""
     value = unit.get("id")
@@ -82,12 +92,13 @@ class PiDecoder:
     """Turns each Pi Agent JSONL line into canonical records.
 
     Every record `type` in the corpus is classified here; a type this table
-    does not name is ``Unknown``. A decoder holds only decoding state: the
-    session id the file's last header states.
+    does not name is ``Unknown``. A decoder holds only decoding state: what the
+    file's last header states of the session and its parent, the last entry
+    older than that header, and whether the first system prompt is a sub-agent's.
 
     | Record | Becomes | Why |
     |---|---|---|
-    | `session` | Meta (workspace) | The header. Its id names the conversation (`finish()` states it, the last header's id, as the file's one name). |
+    | `session` | Meta (workspace), and Ignored (`session:parent-without-id`, or `session:parent-is-self` from `finish()`) for a parent that names no other session | The header. Its id names the conversation (`finish()` states it, the last header's id, as the file's one name). `finish()` states its parent too: see Lineage, below. |
     | `model_change` | Meta (model, provider) | Model context for later responses. |
     | `session_info` | Meta (`title`) | The name shown for the session, set by the person or an extension. The last one wins, and an empty or absent name clears it. |
     | `message`, role `user` | PromptRec | A human turn. String content is one text block, not one per character. |
@@ -116,12 +127,32 @@ class PiDecoder:
 
     Identity. The file's conversation is ``pi_agent::<header id>``, and a file
     with no header id is named for its stem. pi's ``parentId`` links entries
-    within one file, and every local file is one linear chain, so no lineage is
-    stated; a fork would be linearized in file order (no local instance).
+    within one file, and every local file is one linear chain. A file with
+    branches would be linearized in file order (no local instance).
+
+    Lineage. A header's ``parentSession`` is the path of another session's file.
+    pi names a file for its session's id, so the parent's id is read from the
+    path, and the file need not exist. pi writes the field for a fork, for a new
+    session opened from an old one, and for whatever an extension starts, and
+    does not say which. The log's own content does, in two cases:
+
+    - ``subagent``: the preamble of the first system prompt holds the
+      ``<active_agent name="..."/>`` tag, which the sub-agent extension puts in
+      every session it starts for an agent (67 of 68 locally).
+    - ``fork``: an entry is older than the header, because a fork copies its
+      parent's entries (1 of 68). The last one copied is the anchor.
+
+    With neither, or with both (a sub-agent's log that was itself copied, by a
+    person or by another parent that resumed the agent), the relation is not
+    known. The parent is then the conversation attribute ``parent_session``.
     """
 
     def __init__(self, bundle: Bundle):
         self._session_id: str | None = None
+        self._parent_id: str | None = None
+        self._header_at: str | None = None
+        self._copied: str | None = None  # the last copied entry's id, "" for one that states none
+        self._is_subagent: bool | None = None
         self._cache_warm_target: tuple[str | None, str | None] | None = None
 
     def decode(self, unit: dict) -> list[Record]:
@@ -131,8 +162,9 @@ class PiDecoder:
         raw_at = unit.get("timestamp")
         at = raw_at if isinstance(raw_at, str) and raw_at else None
         if kind == "session":
-            self._session_id = unit.get("id") or None
-            return [Meta(at=at, workspace_path=unit.get("cwd") or None)]
+            return self._header(unit, at)
+        if at is not None and self._header_at is not None and at < self._header_at and kind != "label":
+            self._copied = native(unit) or ""
         if kind == "model_change":
             return [Meta(at=at, model=unit.get("modelId") or None, provider=_provider(unit.get("provider")))]
         if kind == "session_info":
@@ -149,14 +181,40 @@ class PiDecoder:
         return [*_time(at), Unknown(reason=f"type:{kind}")]
 
     def finish(self) -> list[Record]:
-        """The file's conversation name: the last header's id, stated once, here."""
-        return [Session(external_id=f"{NAME}::{self._session_id}")] if self._session_id else []
+        """The file's conversation name and its parent, both the last header's, stated once, here."""
+        out: list[Record] = [Session(external_id=f"{NAME}::{self._session_id}")] if self._session_id else []
+        if self._parent_id is not None:
+            parent = f"{NAME}::{self._parent_id}"
+            if self._parent_id == self._session_id:
+                out.append(Ignored(reason="session:parent-is-self"))
+            elif self._is_subagent and self._copied is None:
+                out.append(LineageRec(at=None, kind="subagent", parent=parent))
+            elif self._copied is not None and not self._is_subagent:
+                out.append(LineageRec(at=None, kind="fork", parent=parent, anchor=self._copied or None))
+            else:
+                out.append(Meta(attributes={"parent_session": parent}))
+        return out
+
+    def _header(self, unit: dict, at: str | None) -> list[Record]:
+        self._session_id = unit.get("id") or None
+        self._header_at, self._copied, self._is_subagent = at, None, None
+        path = unit.get("parentSession")
+        named = _NAMED_SESSION.fullmatch(path) if isinstance(path, str) else None
+        self._parent_id = named.group(1) if named else None
+        out: list[Record] = [Meta(at=at, workspace_path=unit.get("cwd") or None)]
+        if path and named is None:
+            out.append(Ignored(reason="session:parent-without-id"))
+        return out
 
     def _message(self, unit: dict, at: str | None) -> list[Record]:
         msg = unit.get("message")
         if not isinstance(msg, dict):
             return [*_time(at), Unknown(reason="message:no-object")]
         role = msg.get("role")
+        if role == "system" and self._is_subagent is None:
+            sections = msg.get("sections")
+            preamble = sections.get("preamble") if isinstance(sections, dict) else None
+            self._is_subagent = isinstance(preamble, str) and _SUBAGENT_TAG.search(preamble) is not None
         if role == "user":
             return [PromptRec(at=at, content=[_block(b) for b in _blocks(msg.get("content"))])]
         if role == "assistant":
