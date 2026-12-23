@@ -88,6 +88,7 @@ Each item names the event that revives it.
 | LATER-6 | Resume a `Cursor` without replaying the file | A measured resume of the largest followed log is too slow. Needs a decoder-state snapshot per format |
 | LATER-7 | The `records` function shadows the `harnesslog.records` module | The next breaking release, or a consumer reports it |
 | LATER-8 | Store a Claude Code call that has a `call-started` line and no `tool_use` block. Nothing in the log says which response made it | A ledger counts `call-started:no-tool_use` for a log that is no longer written |
+| LATER-9 | Decode the kinds Codex CLI and Pi can write that no log here holds. Codex CLI: `response_item` `local_shell_call`, `image_generation_call`, `compaction` and `context_compaction`; `event_msg` `agent_reasoning_raw_content`, `image_generation_end` and `raw_response_completed`; and the lines for dynamic tools, retained context, security scores, realtime items and messages between agents. Pi: `branch_summary` and `label` | A ledger counts one of them as `UNKNOWN` |
 
 ## Non-goals
 
