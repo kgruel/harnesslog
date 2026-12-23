@@ -1,0 +1,357 @@
+[
+  {
+    "attributes": {
+      "machine": "potting shed"
+    },
+    "ended_at": "2026-12-07T10:06:17+00:00",
+    "external_id": "pi_roam::contexts",
+    "harness": {
+      "display_name": "Pi Roam",
+      "log_format": "sqlite",
+      "name": "pi_roam",
+      "source": "multi"
+    },
+    "prompts": [
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "What grows in bed 1?"
+            }
+          }
+        ],
+        "external_id": "pi_roam::contexts::entry::7",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "960",
+              "cache_read_input_tokens": "0",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Tomatoes in bed 1."
+                }
+              }
+            ],
+            "external_id": "pi_roam::contexts::entry::11",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 1,
+            "timestamp": "2026-12-07T10:00:54+00:00",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "sequence": 0,
+        "timestamp": "2026-12-07T10:00:19+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "And in bed 2?"
+            }
+          }
+        ],
+        "external_id": "pi_roam::contexts::entry::12",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "33",
+              "cache_read_input_tokens": "960",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Beans in bed 2."
+                }
+              }
+            ],
+            "external_id": "pi_roam::contexts::entry::15",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 3,
+            "timestamp": "2026-12-07T10:01:53+00:00",
+            "usage": {
+              "input_tokens": 960,
+              "output_tokens": 4
+            }
+          }
+        ],
+        "sequence": 2,
+        "timestamp": "2026-12-07T10:01:13+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "pi.compaction",
+              "meta_text": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nBeds 1 and 2 hold tomatoes and beans.\n</summary>"
+            }
+          }
+        ],
+        "external_id": "pi_roam::contexts::entry::17",
+        "sequence": 4,
+        "timestamp": "2026-12-07T10:02:46+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Hand this off, then plan bed 3."
+            }
+          }
+        ],
+        "external_id": "pi_roam::contexts::entry::19",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "72",
+              "cache_read_input_tokens": "935",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "tool_use",
+                "content": {
+                  "id": "c1",
+                  "input": {
+                    "text": "Plan bed 3 next."
+                  },
+                  "name": "handoff"
+                }
+              }
+            ],
+            "external_id": "pi_roam::contexts::entry::23",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 6,
+            "timestamp": "2026-12-07T10:03:43+00:00",
+            "tool_calls": [
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:04:12+00:00"
+                },
+                "external_id": "c1",
+                "input": {
+                  "text": "Plan bed 3 next."
+                },
+                "result": {
+                  "output": "Handing off: a new context starts with your text."
+                },
+                "sequence": 7,
+                "status": "success",
+                "timestamp": "2026-12-07T10:03:43+00:00",
+                "tool_name": "handoff"
+              }
+            ],
+            "usage": {
+              "input_tokens": 935,
+              "output_tokens": 9
+            }
+          }
+        ],
+        "sequence": 5,
+        "timestamp": "2026-12-07T10:03:03+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "pi.reset",
+              "meta_text": "Plan bed 3 next."
+            }
+          }
+        ],
+        "external_id": "pi_roam::contexts::entry::26",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "4",
+              "cache_read_input_tokens": "935",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Bed 3 could hold peas."
+                }
+              }
+            ],
+            "external_id": "pi_roam::contexts::entry::29",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 9,
+            "timestamp": "2026-12-07T10:05:10+00:00",
+            "usage": {
+              "input_tokens": 935,
+              "output_tokens": 6
+            }
+          }
+        ],
+        "sequence": 8,
+        "timestamp": "2026-12-07T10:04:37+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Start over."
+            }
+          }
+        ],
+        "external_id": "pi_roam::contexts::entry::32",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "23",
+              "cache_read_input_tokens": "935",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "A clean start."
+                }
+              }
+            ],
+            "external_id": "pi_roam::contexts::entry::36",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 11,
+            "timestamp": "2026-12-07T10:06:17+00:00",
+            "usage": {
+              "input_tokens": 935,
+              "output_tokens": 4
+            }
+          }
+        ],
+        "sequence": 10,
+        "timestamp": "2026-12-07T10:05:41+00:00"
+      }
+    ],
+    "session_usage": [
+      {
+        "cache_creation_tokens": 1092,
+        "cache_read_tokens": 3765,
+        "input_tokens": 5256,
+        "model": "faux-large",
+        "output_tokens": 38
+      }
+    ],
+    "started_at": "2026-12-07T10:00:19+00:00",
+    "workspace_path": "/work/greenhouse"
+  },
+  {
+    "attributes": {
+      "machine": "potting shed"
+    },
+    "ended_at": "2026-12-07T10:07:24+00:00",
+    "external_id": "pi_roam::contexts::agent::37",
+    "harness": {
+      "display_name": "Pi Roam",
+      "log_format": "sqlite",
+      "name": "pi_roam",
+      "source": "multi"
+    },
+    "lineage": [
+      {
+        "anchor": "pi_roam::contexts::entry::15",
+        "kind": "fork",
+        "parent": "pi_roam::contexts"
+      }
+    ],
+    "prompts": [
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ben",
+                "person": "01a2a100-0000-7000-8000-0000000000be"
+              },
+              "text": "What if we change bed 2?"
+            }
+          }
+        ],
+        "external_id": "pi_roam::contexts::entry::43",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "1027",
+              "cache_read_input_tokens": "0",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Bed 2 could hold leeks instead."
+                }
+              }
+            ],
+            "external_id": "pi_roam::contexts::entry::46",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 1,
+            "timestamp": "2026-12-07T10:07:24+00:00",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 8
+            }
+          }
+        ],
+        "sequence": 0,
+        "timestamp": "2026-12-07T10:06:49+00:00"
+      }
+    ],
+    "session_usage": [
+      {
+        "cache_creation_tokens": 1027,
+        "cache_read_tokens": 0,
+        "input_tokens": 1027,
+        "model": "faux-large",
+        "output_tokens": 8
+      }
+    ],
+    "started_at": "2026-12-07T10:06:49+00:00",
+    "workspace_path": "/work/greenhouse"
+  }
+]

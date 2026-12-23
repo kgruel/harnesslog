@@ -29,6 +29,7 @@ LAYOUTS: dict[str, tuple[str, ...]] = {
     "copilot_cli": ("abc/events.jsonl",),
     "opencode": ("opencode.db",),
     "pi_agent": ("--work-proj--/2026-12-07T10-00-00_x.jsonl",),
+    "pi_roam": ("default/workers/s1/store.sqlite",),
     "vscode": (
         "abc/chatSessions/s.json",
         "abc/chatSessions/s.jsonl",

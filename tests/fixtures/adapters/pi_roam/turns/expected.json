@@ -1,0 +1,693 @@
+[
+  {
+    "attributes": {
+      "machine": "potting shed"
+    },
+    "ended_at": "2026-12-07T10:15:57+00:00",
+    "external_id": "pi_roam::turns",
+    "harness": {
+      "display_name": "Pi Roam",
+      "log_format": "sqlite",
+      "name": "pi_roam",
+      "source": "multi"
+    },
+    "prompts": [
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "How many seed trays are there? See @seeds.md"
+            }
+          },
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "mention",
+              "meta_text": "<mention n=\"1\">seeds.md</mention>"
+            }
+          },
+          {
+            "block_type": "image",
+            "content": {
+              "meta_source": "mention",
+              "source": {
+                "filtered_reason": "binary_content",
+                "media_type": "image/png",
+                "original_size": 96,
+                "original_type": "base64",
+                "type": "filtered"
+              },
+              "type": "image"
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::7",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "980",
+              "cache_read_input_tokens": "0",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "thinking",
+                "content": {
+                  "text": "Start with the list."
+                }
+              },
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "I'll read the list."
+                }
+              },
+              {
+                "block_type": "tool_use",
+                "content": {
+                  "id": "c1",
+                  "input": {
+                    "path": "seeds.md"
+                  },
+                  "name": "read"
+                }
+              },
+              {
+                "block_type": "tool_use",
+                "content": {
+                  "id": "c2",
+                  "input": {
+                    "path": "leaf.png"
+                  },
+                  "name": "read"
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::11",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 1,
+            "timestamp": "2026-12-07T10:00:54+00:00",
+            "tool_calls": [
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:01:33+00:00"
+                },
+                "external_id": "c1",
+                "input": {
+                  "path": "seeds.md"
+                },
+                "result": {
+                  "output": "seeds.md: 12 trays"
+                },
+                "sequence": 2,
+                "status": "success",
+                "timestamp": "2026-12-07T10:00:54+00:00",
+                "tool_name": "read"
+              },
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:01:48+00:00"
+                },
+                "external_id": "c2",
+                "input": {
+                  "path": "leaf.png"
+                },
+                "result": {
+                  "content": [
+                    {
+                      "source": {
+                        "filtered_reason": "binary_content",
+                        "media_type": "image/png",
+                        "original_size": 96,
+                        "original_type": "base64",
+                        "type": "filtered"
+                      },
+                      "type": "image"
+                    }
+                  ],
+                  "output": "leaf.png"
+                },
+                "sequence": 3,
+                "status": "success",
+                "timestamp": "2026-12-07T10:00:54+00:00",
+                "tool_name": "read"
+              }
+            ],
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 23
+            }
+          },
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "46",
+              "cache_read_input_tokens": "980",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "tool_use",
+                "content": {
+                  "id": "c3",
+                  "input": {
+                    "code": "const [a] = await Promise.all([tools.read({ path: 'beds.md' })]);\ntry { await tools.read({ path: 'lost.md' }) } catch (error) { text(error.message) }\nreturn a"
+                  },
+                  "name": "codemode"
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::17",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 4,
+            "timestamp": "2026-12-07T10:02:48+00:00",
+            "tool_calls": [
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:05:15+00:00"
+                },
+                "external_id": "c3",
+                "input": {
+                  "code": "const [a] = await Promise.all([tools.read({ path: 'beds.md' })]);\ntry { await tools.read({ path: 'lost.md' }) } catch (error) { text(error.message) }\nreturn a"
+                },
+                "result": {
+                  "output": "Script completed\nWall time 112.0 seconds\nOutput:\n\n==> text 1/2 <==\nlost.md: no such file\n==> text 2/2 <==\nbeds.md: 12 trays"
+                },
+                "sequence": 5,
+                "status": "success",
+                "timestamp": "2026-12-07T10:02:48+00:00",
+                "tool_name": "codemode"
+              },
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:04:03+00:00",
+                  "parent_tool_call_id": "c3"
+                },
+                "external_id": "c3/c1",
+                "input": {
+                  "path": "beds.md"
+                },
+                "result": {},
+                "sequence": 6,
+                "status": "success",
+                "timestamp": "2026-12-07T10:03:44+00:00",
+                "tool_name": "read"
+              },
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:04:49+00:00",
+                  "parent_tool_call_id": "c3"
+                },
+                "external_id": "c3/c2",
+                "input": {
+                  "path": "lost.md"
+                },
+                "result": {
+                  "error": "lost.md: no such file"
+                },
+                "sequence": 7,
+                "status": "error",
+                "timestamp": "2026-12-07T10:04:31+00:00",
+                "tool_name": "read"
+              }
+            ],
+            "usage": {
+              "input_tokens": 980,
+              "output_tokens": 45
+            }
+          },
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "84",
+              "cache_read_input_tokens": "1026",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Twelve trays of seeds."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::28",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 8,
+            "timestamp": "2026-12-07T10:06:12+00:00",
+            "usage": {
+              "input_tokens": 1026,
+              "output_tokens": 6
+            }
+          }
+        ],
+        "sequence": 0,
+        "timestamp": "2026-12-07T10:00:19+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "chat",
+              "meta_text": "<chat>\nPeople in this session talked to each other since you last heard (chat mode). They did not address you:\nBen: Did the basil come up?\n</chat>"
+            }
+          },
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "And the basil?"
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::32",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "71",
+              "cache_read_input_tokens": "1110",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "The basil is up."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::35",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 10,
+            "timestamp": "2026-12-07T10:07:22+00:00",
+            "usage": {
+              "input_tokens": 1110,
+              "output_tokens": 4
+            }
+          }
+        ],
+        "sequence": 9,
+        "timestamp": "2026-12-07T10:06:46+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "agent",
+              "meta_text": "Do you have spare trays?",
+              "sender": {
+                "kind": "agent",
+                "name": "Orchard",
+                "session": "01a2a100-0000-7000-8000-0000000000c1"
+              }
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::36",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "36",
+              "cache_read_input_tokens": "1181",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Noted."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::39",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 12,
+            "timestamp": "2026-12-07T10:08:24+00:00",
+            "usage": {
+              "input_tokens": 1181,
+              "output_tokens": 2
+            }
+          }
+        ],
+        "sequence": 11,
+        "timestamp": "2026-12-07T10:07:48+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "plugin",
+              "meta_text": "Frost tonight",
+              "sender": {
+                "kind": "plugin",
+                "name": "Weather",
+                "plugin": "acme.weather"
+              }
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::40",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "25",
+              "cache_read_input_tokens": "1217",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "The frost warning is noted."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::43",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 14,
+            "timestamp": "2026-12-07T10:09:23+00:00",
+            "usage": {
+              "input_tokens": 1217,
+              "output_tokens": 7
+            }
+          }
+        ],
+        "sequence": 13,
+        "timestamp": "2026-12-07T10:08:43+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "pi.canvas.send",
+              "meta_text": "<canvas-send board=\"b1\">bed 3</canvas-send>",
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              }
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::44",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "42",
+              "cache_read_input_tokens": "1242",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "That bed is free."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::47",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 16,
+            "timestamp": "2026-12-07T10:10:22+00:00",
+            "usage": {
+              "input_tokens": 1242,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "sequence": 15,
+        "timestamp": "2026-12-07T10:09:42+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "pi.things.reply",
+              "meta_text": "Question status update (JSON): {\"request\":\"q1\",\"status\":\"resolved\",\"answer\":{\"text\":\"Peat\"}}"
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::50",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "32",
+              "cache_read_input_tokens": "1284",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Then I'll use peat."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::53",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 18,
+            "timestamp": "2026-12-07T10:11:37+00:00",
+            "usage": {
+              "input_tokens": 1284,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "sequence": 17,
+        "timestamp": "2026-12-07T10:10:53+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Are the lids on?"
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::54",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "34",
+              "cache_read_input_tokens": "1316",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Lids are on."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::57",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 20,
+            "timestamp": "2026-12-07T10:12:36+00:00",
+            "usage": {
+              "input_tokens": 1316,
+              "output_tokens": 3
+            }
+          }
+        ],
+        "sequence": 19,
+        "timestamp": "2026-12-07T10:11:56+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "pi.user",
+              "meta_text": "Check the lids too."
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::58",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "12",
+              "cache_read_input_tokens": "1350",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "All of them."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::60",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 22,
+            "timestamp": "2026-12-07T10:13:15+00:00",
+            "usage": {
+              "input_tokens": 1350,
+              "output_tokens": 3
+            }
+          }
+        ],
+        "sequence": 21,
+        "timestamp": "2026-12-07T10:12:40+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Still there?"
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::61",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "31",
+              "cache_read_input_tokens": "1362",
+              "cost": "0",
+              "error": "overloaded_error: try again",
+              "stop_reason": "error"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": ""
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::64",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 24,
+            "timestamp": "2026-12-07T10:14:14+00:00",
+            "usage": {
+              "input_tokens": 1362,
+              "output_tokens": 0
+            }
+          },
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "0",
+              "cache_read_input_tokens": "1393",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Back again."
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::65",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 25,
+            "timestamp": "2026-12-07T10:14:58+00:00",
+            "usage": {
+              "input_tokens": 1393,
+              "output_tokens": 3
+            }
+          }
+        ],
+        "sequence": 23,
+        "timestamp": "2026-12-07T10:13:34+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "One more thing"
+            }
+          }
+        ],
+        "external_id": "pi_roam::turns::entry::66",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "32",
+              "cache_read_input_tokens": "1393",
+              "cost": "0",
+              "error": "invalid_request_error: too many trays",
+              "stop_reason": "error"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": ""
+                }
+              }
+            ],
+            "external_id": "pi_roam::turns::entry::69",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 27,
+            "timestamp": "2026-12-07T10:15:57+00:00",
+            "usage": {
+              "input_tokens": 1393,
+              "output_tokens": 0
+            }
+          }
+        ],
+        "sequence": 26,
+        "timestamp": "2026-12-07T10:15:17+00:00"
+      }
+    ],
+    "session_usage": [
+      {
+        "cache_creation_tokens": 1425,
+        "cache_read_tokens": 14854,
+        "input_tokens": 16279,
+        "model": "faux-large",
+        "output_tokens": 106
+      }
+    ],
+    "started_at": "2026-12-07T10:00:19+00:00",
+    "workspace_path": "/work/greenhouse"
+  }
+]

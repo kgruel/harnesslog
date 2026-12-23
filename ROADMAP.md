@@ -30,10 +30,12 @@ citations resolve:
   same bytes then gets a different `cache_key`. Fix: separate
   "no store" from "store unreadable", by a raised `AdapterParseError` or a
   distinct fact value. `immutable=1` ignores un-checkpointed WAL frames, which
-  `change_paths` exists to watch, so lean no. Size S.
+  `change_paths` exists to watch, so lean no. `harnesslog._wal`, which Pi Roam's
+  reader uses, reads a store and its log as bytes and creates no file. OpenCode
+  and Antigravity could read through it. Size S.
 - **NOW-6.** `discover(h)` reads each decoder's `DEFAULT_LOCATIONS`. OpenCode's
   and Copilot's defaults depend on the environment per call, so one static
-  field cannot hold them. Undecided. Lean remove, which touches the eight decoders, the
+  field cannot hold them. Undecided. Lean remove, which touches the nine decoders, the
   custom-harness example in DESIGN.md, and `docs/api.md`. Size S.
 
 ## Next
@@ -62,7 +64,8 @@ decoded output or tree shape, because a caller that caches decoded trees rebuild
 - **NEXT-2.** Same shape as NEXT-1, with roles `db` and `wal`.
   `sqlite3.Connection.deserialize` loads the main image only and loses
   un-checkpointed WAL frames. Staging files inside `read` is I/O outside `EDGE`.
-  Undecided: apply WAL frames in the reader, or keep the path-reading exception.
+  `harnesslog._wal` now applies WAL frames in Python, for Pi Roam. Undecided:
+  read OpenCode's `db` and `wal` roles through it, and give Pi Roam the same roles.
 - **NEXT-3.** Add `at: At | None = None` to `Prompt`, `Response`, and `ToolCall`:
   the record that created the node. A field, not a side map. Bumps `IR_VERSION`
   to 2 and changes every key once.

@@ -52,7 +52,9 @@ def golden_bundle(at_root, tmp_path) -> Callable[[str, str], Bundle]:
         h = BY_NAME[name]
         setup_sql = GOLDEN_ROOT / name / case / "setup.sql"
         if setup_sql.exists():
-            db = tmp_path / f"{name}_{case}.db"
+            # Pi Roam's session is the folder its database is in; OpenCode's sessions are named in the database.
+            db = tmp_path / ("workers" if name == "pi_roam" else name) / case / "store.sqlite"
+            db.parent.mkdir(parents=True, exist_ok=True)
             conn = sqlite3.connect(str(db))
             conn.executescript(setup_sql.read_text())
             conn.close()

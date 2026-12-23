@@ -61,6 +61,7 @@ API_MODULES = (
     "harnesslog.decoders.copilot_cli",
     "harnesslog.decoders.opencode",
     "harnesslog.decoders.pi_agent",
+    "harnesslog.decoders.pi_roam",
     "harnesslog.decoders.vscode",
 )
 #: The most python fences in SAMPLED that may be marked ``not-runnable: <reason>``.

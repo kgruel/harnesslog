@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Added: `pi_roam`, a decoder for the sessions of Pi Roam (Earendil's server for
+  people and agents, not the Pi CLI that `pi_agent` reads). It gives the main
+  agent, each subagent and each fork as a conversation of its own, linked by
+  lineage. A person's words are told apart from what another agent, a subagent, a
+  plugin or the harness wrote, by the harness's own record of the sender. A
+  running session is read without a lock and without creating a file.
+  `decoders.pi_roam.snapshot` gives a session's committed state as one file.
+  What a session's file does not hold (its name, its project's name) is in
+  `docs/api.md`.
+
 ## [0.2.0] - 2026-12-21
 
 - Every `Harness.version` is 2: conversation bounds changed for every format

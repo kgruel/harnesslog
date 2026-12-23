@@ -5,7 +5,7 @@ records, a session tree, and a ledger that accounts for every line come out.
 Pure standard library, Python 3.12+, no runtime dependencies.
 
 - Decodes Claude Code, Codex CLI, Pi Agent, Antigravity CLI, Copilot CLI, Aider,
-  OpenCode, and VS Code chat logs into one record stream and one
+  OpenCode, VS Code chat, and Pi Roam logs into one record stream and one
   `Conversation -> Prompt -> Response -> ToolCall` tree.
 - Gives every record an address (`At`: line, byte offset, index) and holds a
   half-written last line instead of misreading it.

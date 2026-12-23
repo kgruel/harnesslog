@@ -1,0 +1,493 @@
+[
+  {
+    "attributes": {
+      "machine": "potting shed"
+    },
+    "ended_at": "2026-12-07T10:12:42+00:00",
+    "external_id": "pi_roam::subagents",
+    "harness": {
+      "display_name": "Pi Roam",
+      "log_format": "sqlite",
+      "name": "pi_roam",
+      "source": "multi"
+    },
+    "prompts": [
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "We are counting pots today."
+            }
+          }
+        ],
+        "external_id": "pi_roam::subagents::entry::7",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "962",
+              "cache_read_input_tokens": "0",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Ready."
+                }
+              }
+            ],
+            "external_id": "pi_roam::subagents::entry::11",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 1,
+            "timestamp": "2026-12-07T10:00:54+00:00",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 2
+            }
+          }
+        ],
+        "sequence": 0,
+        "timestamp": "2026-12-07T10:00:19+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Have someone count the pots."
+            }
+          }
+        ],
+        "external_id": "pi_roam::subagents::entry::12",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "33",
+              "cache_read_input_tokens": "962",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "tool_use",
+                "content": {
+                  "id": "c1",
+                  "input": {
+                    "code": "return await tools.pi__subagents__tools__spawn({ name: 'pot counter', task: 'Count the pots.', context: 'fresh' })"
+                  },
+                  "name": "codemode"
+                }
+              }
+            ],
+            "external_id": "pi_roam::subagents::entry::15",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 3,
+            "timestamp": "2026-12-07T10:01:53+00:00",
+            "tool_calls": [
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:05:52+00:00"
+                },
+                "external_id": "c1",
+                "input": {
+                  "code": "return await tools.pi__subagents__tools__spawn({ name: 'pot counter', task: 'Count the pots.', context: 'fresh' })"
+                },
+                "result": {
+                  "output": "Script completed\nWall time 204.0 seconds\nOutput:\n\n{\"name\":\"pot counter\",\"conversation\":\"23\"}"
+                },
+                "sequence": 4,
+                "status": "success",
+                "timestamp": "2026-12-07T10:01:53+00:00",
+                "tool_name": "codemode"
+              },
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:04:04+00:00",
+                  "parent_tool_call_id": "c1"
+                },
+                "external_id": "c1/c1",
+                "input": {
+                  "context": "fresh",
+                  "name": "pot counter",
+                  "task": "Count the pots."
+                },
+                "result": {},
+                "sequence": 5,
+                "status": "success",
+                "timestamp": "2026-12-07T10:02:49+00:00",
+                "tool_name": "pi__subagents__tools__spawn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 962,
+              "output_tokens": 34
+            }
+          }
+        ],
+        "sequence": 2,
+        "timestamp": "2026-12-07T10:01:13+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "subagent",
+              "meta_text": "Forty pots.",
+              "sender": {
+                "conversation": "23",
+                "kind": "subagent",
+                "name": "pot counter",
+                "outcome": "answered"
+              }
+            }
+          }
+        ],
+        "external_id": "pi_roam::subagents::entry::38",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "90",
+              "cache_read_input_tokens": "995",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "The counter is at work."
+                }
+              }
+            ],
+            "external_id": "pi_roam::subagents::entry::40",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 7,
+            "timestamp": "2026-12-07T10:06:49+00:00",
+            "usage": {
+              "input_tokens": 995,
+              "output_tokens": 6
+            }
+          }
+        ],
+        "sequence": 6,
+        "timestamp": "2026-12-07T10:06:15+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "text",
+            "content": {
+              "sender": {
+                "kind": "person",
+                "name": "Ada",
+                "person": "01a2a100-0000-7000-8000-0000000000ad"
+              },
+              "text": "Check that count."
+            }
+          }
+        ],
+        "external_id": "pi_roam::subagents::entry::41",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "56",
+              "cache_read_input_tokens": "1085",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "tool_use",
+                "content": {
+                  "id": "c2",
+                  "input": {
+                    "code": "return await tools.pi__subagents__tools__spawn({ name: 'second look', task: 'Count them again.', context: 'fork' })"
+                  },
+                  "name": "codemode"
+                }
+              }
+            ],
+            "external_id": "pi_roam::subagents::entry::45",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 9,
+            "timestamp": "2026-12-07T10:07:50+00:00",
+            "tool_calls": [
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:11:45+00:00"
+                },
+                "external_id": "c2",
+                "input": {
+                  "code": "return await tools.pi__subagents__tools__spawn({ name: 'second look', task: 'Count them again.', context: 'fork' })"
+                },
+                "result": {
+                  "output": "Script completed\nWall time 200.0 seconds\nOutput:\n\n{\"name\":\"second look\",\"conversation\":\"52\"}"
+                },
+                "sequence": 10,
+                "status": "success",
+                "timestamp": "2026-12-07T10:07:50+00:00",
+                "tool_name": "codemode"
+              },
+              {
+                "attributes": {
+                  "completed_at": "2026-12-07T10:09:56+00:00",
+                  "parent_tool_call_id": "c2"
+                },
+                "external_id": "c2/c1",
+                "input": {
+                  "context": "fork",
+                  "name": "second look",
+                  "task": "Count them again."
+                },
+                "result": {},
+                "sequence": 11,
+                "status": "success",
+                "timestamp": "2026-12-07T10:08:45+00:00",
+                "tool_name": "pi__subagents__tools__spawn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1085,
+              "output_tokens": 34
+            }
+          }
+        ],
+        "sequence": 8,
+        "timestamp": "2026-12-07T10:07:14+00:00"
+      },
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "subagent",
+              "meta_text": "Forty-one.",
+              "sender": {
+                "conversation": "52",
+                "kind": "subagent",
+                "name": "second look",
+                "outcome": "answered"
+              }
+            }
+          }
+        ],
+        "external_id": "pi_roam::subagents::entry::68",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "90",
+              "cache_read_input_tokens": "1141",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Asked for a second look."
+                }
+              }
+            ],
+            "external_id": "pi_roam::subagents::entry::70",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 13,
+            "timestamp": "2026-12-07T10:12:42+00:00",
+            "usage": {
+              "input_tokens": 1141,
+              "output_tokens": 6
+            }
+          }
+        ],
+        "sequence": 12,
+        "timestamp": "2026-12-07T10:12:08+00:00"
+      }
+    ],
+    "session_usage": [
+      {
+        "cache_creation_tokens": 1231,
+        "cache_read_tokens": 4183,
+        "input_tokens": 5414,
+        "model": "faux-large",
+        "output_tokens": 82
+      }
+    ],
+    "started_at": "2026-12-07T10:00:19+00:00",
+    "workspace_path": "/work/greenhouse"
+  },
+  {
+    "attributes": {
+      "agent_name": "pot counter",
+      "machine": "potting shed"
+    },
+    "ended_at": "2026-12-07T10:04:49+00:00",
+    "external_id": "pi_roam::subagents::agent::23",
+    "harness": {
+      "display_name": "Pi Roam",
+      "log_format": "sqlite",
+      "name": "pi_roam",
+      "source": "multi"
+    },
+    "lineage": [
+      {
+        "kind": "subagent",
+        "parent": "pi_roam::subagents"
+      }
+    ],
+    "prompts": [
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "conversation",
+              "meta_text": "Count the pots.",
+              "sender": {
+                "conversation": "1",
+                "kind": "conversation",
+                "main": true,
+                "name": "main"
+              }
+            }
+          }
+        ],
+        "external_id": "pi_roam::subagents::entry::30",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "953",
+              "cache_read_input_tokens": "0",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Forty pots."
+                }
+              }
+            ],
+            "external_id": "pi_roam::subagents::entry::34",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 1,
+            "timestamp": "2026-12-07T10:04:49+00:00",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 3
+            }
+          }
+        ],
+        "sequence": 0,
+        "timestamp": "2026-12-07T10:03:31+00:00"
+      }
+    ],
+    "session_usage": [
+      {
+        "cache_creation_tokens": 953,
+        "cache_read_tokens": 0,
+        "input_tokens": 953,
+        "model": "faux-large",
+        "output_tokens": 3
+      }
+    ],
+    "started_at": "2026-12-07T10:03:31+00:00",
+    "workspace_path": "/work/greenhouse"
+  },
+  {
+    "attributes": {
+      "agent_name": "second look",
+      "machine": "potting shed"
+    },
+    "ended_at": "2026-12-07T10:10:43+00:00",
+    "external_id": "pi_roam::subagents::agent::52",
+    "harness": {
+      "display_name": "Pi Roam",
+      "log_format": "sqlite",
+      "name": "pi_roam",
+      "source": "multi"
+    },
+    "lineage": [
+      {
+        "kind": "subagent",
+        "parent": "pi_roam::subagents"
+      },
+      {
+        "anchor": "pi_roam::subagents::entry::40",
+        "kind": "fork",
+        "parent": "pi_roam::subagents"
+      }
+    ],
+    "prompts": [
+      {
+        "content": [
+          {
+            "block_type": "meta_text",
+            "content": {
+              "meta_source": "conversation",
+              "meta_text": "Count them again.",
+              "sender": {
+                "conversation": "1",
+                "kind": "conversation",
+                "main": true,
+                "name": "main"
+              }
+            }
+          }
+        ],
+        "external_id": "pi_roam::subagents::entry::60",
+        "responses": [
+          {
+            "attributes": {
+              "cache_creation_input_tokens": "1135",
+              "cache_read_input_tokens": "0",
+              "cost": "0"
+            },
+            "content": [
+              {
+                "block_type": "text",
+                "content": {
+                  "text": "Forty-one."
+                }
+              }
+            ],
+            "external_id": "pi_roam::subagents::entry::64",
+            "model": "faux-large",
+            "provider": "01a2a100-0000-7000-8000-00000000000a",
+            "sequence": 1,
+            "timestamp": "2026-12-07T10:10:43+00:00",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 3
+            }
+          }
+        ],
+        "sequence": 0,
+        "timestamp": "2026-12-07T10:09:24+00:00"
+      }
+    ],
+    "session_usage": [
+      {
+        "cache_creation_tokens": 1135,
+        "cache_read_tokens": 0,
+        "input_tokens": 1135,
+        "model": "faux-large",
+        "output_tokens": 3
+      }
+    ],
+    "started_at": "2026-12-07T10:09:24+00:00",
+    "workspace_path": "/work/greenhouse/north"
+  }
+]

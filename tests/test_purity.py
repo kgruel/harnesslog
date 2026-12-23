@@ -63,6 +63,7 @@ EDGE: dict[str, str] = {
         "decoders.copilot_cli.discover",
         "decoders.opencode.discover",
         "decoders.pi_agent.discover",
+        "decoders.pi_roam.discover",
         "decoders.vscode.discover",
     ], "discovery walks the roots"),
     "decoders.opencode.can_handle": "reads the schema of a database not named opencode.db",
@@ -77,6 +78,8 @@ EDGE: dict[str, str] = {
         "_wal.committed_image",
         "_wal._read",
         "_wal.open_image",
+        "decoders.pi_roam.read",
+        "decoders.pi_roam.snapshot",
         "decoders.opencode.read",
         "decoders.opencode.read_rows",
         "decoders.vscode.read",
@@ -244,7 +247,7 @@ def test_the_edge_list_only_shrinks():
     impure = _scan()
     stale = sorted(name for name in EDGE if name not in impure)
     assert not stale, f"listed in EDGE but no longer does I/O; remove: {stale}"
-    assert len(EDGE) <= 40
+    assert len(EDGE) <= 43
 
 
 def test_imports_are_stdlib_and_the_library_itself():

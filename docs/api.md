@@ -46,7 +46,7 @@ One log format as a value. Built-in ones are `harnesslog.decoders.<format>.HARNE
 | `facts(path, cache)` / `fact_sources(path)` | Values extracted from shared stores, and the files they come from |
 | `native(unit)` | The source's own id for a unit, put on `At.native` |
 | `tool_aliases` | Tool name to canonical name, for consumers. The library does not apply it |
-| `lines` | False: the reader opens its own source (OpenCode, VS Code). No `Follower`, no cache key |
+| `lines` | False: the reader opens its own source (OpenCode, VS Code, Pi Roam). No `Follower`, no cache key |
 | `unit_per_line` | False: a unit spans lines (Aider). No `Follower` |
 | `local_time` | True: a bundle must carry `tz` (Aider) |
 | `container` | The session-dedup strategy of the caller's store. The library does not read it |
@@ -241,7 +241,7 @@ Raises `NotCacheable` for a `lines=False` harness, and `ValueError` for a local-
 
 ### `AdapterParseError`
 
-`class AdapterParseError(DecodeError)`. A source matches a harness but cannot be parsed. Raised by the OpenCode and VS Code readers. The six line formats never raise it, because a bad line is `Malformed`.
+`class AdapterParseError(DecodeError)`. A source matches a harness but cannot be parsed. Raised by the OpenCode, VS Code, and Pi Roam readers. The six line formats never raise it, because a bad line is `Malformed`.
 
 ### `AssemblyError`
 
@@ -249,7 +249,7 @@ Raises `NotCacheable` for a `lines=False` harness, and `ValueError` for a local-
 
 ### `NotCacheable`
 
-`class NotCacheable(DecodeError)`. Raised by `cache_key` for OpenCode and VS Code.
+`class NotCacheable(DecodeError)`. Raised by `cache_key` for OpenCode, VS Code, and Pi Roam.
 
 ### `CREDENTIAL`
 
@@ -433,12 +433,12 @@ Importable, not in `__all__`. No compatibility promise.
 
 ## Module `harnesslog.decoders`
 
-Eight modules, each defining `HARNESS`. A module's `__all__` names its public
+Nine modules, each defining `HARNESS`. A module's `__all__` names its public
 entries below. Everything else in them is internal.
 
 ### `harnesslog.decoders.HARNESSES`
 
-Tuple in this order: `claude_code`, `codex_cli`, `pi_agent`, `antigravity_cli`, `aider`, `opencode`, `vscode`, `copilot_cli`. Not a registry, and not a classifier order, because claims overlap ([Local invariants](../DESIGN.md#local-invariants)).
+Tuple in this order: `claude_code`, `codex_cli`, `pi_agent`, `antigravity_cli`, `aider`, `opencode`, `vscode`, `copilot_cli`, `pi_roam`. Not a registry, and not a classifier order, because claims overlap ([Local invariants](../DESIGN.md#local-invariants)).
 
 ### `harnesslog.decoders.claude_code.HARNESS`
 
@@ -476,6 +476,23 @@ Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's
 
 ### `harnesslog.decoders.copilot_cli.HARNESS`
 
+### `harnesslog.decoders.pi_roam.HARNESS`
+
+`lines=False`: the reader reads the session's database and its `-wal`, as bytes. It takes no lock, creates no file, and sees committed state only. It raises `AdapterParseError` for a file that is not a session's store, for a layout later than the ones it knows (store versions 1 to 4), and for a store written faster than it can be read. A database with nothing committed yet has no conversations.
+
+One file is one session. Its first conversation is `pi_roam::<session>`. Every subagent and every fork in it is a conversation `pi_roam::<session>::agent::<id>`, linked by lineage records. A fork holds only what was said in it, and its lineage names the last entry it shares with its parent (`anchor`).
+
+What to know when you read the tree:
+
+- A person's words are `text` blocks. All other text is a `meta_text` block. Whatever a person did not put there, an image too, has a `meta_source` that says who or what did: `agent` (another session's agent), `conversation` (an agent of this session), `subagent` (a subagent's report), `plugin`, `chat`, `mention`, or the kind of the entry, such as `pi.compaction` (a summary), `pi.reset` (a handoff's note), or `pi.canvas.send`. A block said by someone has `sender`, the harness's own record of who.
+- `workspace_path` is the folder the agent's tools ran in, on the machine they ran on, as the conversation's first request said it. That machine may not be the one the file is on. The conversation attribute `machine` is the name people gave it.
+- The conversation attribute `agent_name` is a subagent's name. The names of the session, its project, and its provider are not in the file. A response's `provider` is the provider's id. The system prompt (a `pi.system` entry, `IGNORED`) names the session's and the project's ids, in its section `where`.
+- Not shown, and counted as `IGNORED` in the ledger: people's chat with each other (an agent gets it with the next prompt, and it is shown there), inputs still in the queue, and an answer still being written.
+
+### `harnesslog.decoders.pi_roam.snapshot`
+
+`snapshot(path) -> bytes`. The session's committed state as one database file that needs no `-wal`. For a store that keeps copies: copying the two files one after the other can catch them on either side of a checkpoint. Write the bytes to `<session>/store.sqlite` to read them again. Raises `AdapterParseError` as the reader does when the files cannot be read.
+
 ### Formats and default roots
 
 `discover(h)` with no roots reads each module's `DEFAULT_LOCATIONS`.
@@ -489,4 +506,5 @@ Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's
 | `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read per call. Reads `session-state/<id>/events.jsonl` in any root | JSON line | `<id>` |
 | `aider` | `~/.aider`. Reads `.aider.chat.history.md` | markdown construct, spans lines | none |
 | `opencode` | `~/.local/share/opencode` (`$XDG_DATA_HOME/opencode` prepended, `$OPENCODE_DB` overrides, read per call). Reads `opencode.db` | row | none |
+| `pi_roam` | `~/.local/share/pi/pis`, `~/Library/Application Support/Pi/pis`, `~/AppData/Local/Pi/pis` (`$XDG_DATA_HOME/pi/pis` prepended when absolute, read per call). Reads `<pi>/workers/<id>/store.sqlite`. A root may also be one Pi's own folder | row | `<id>` |
 | `vscode` | `workspaceStorage` and `globalStorage` of Code, Code - Insiders, Cursor, and Windsurf on macOS, Linux, and Windows. Reads `chatSessions/*.json` and `*.jsonl` | session header, then one request | file stem |

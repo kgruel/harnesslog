@@ -120,6 +120,7 @@ PINS = {
     "copilot_cli": Pin(version=2, goldens_sha256="ff6271745b05ae823d0bb426e8d09d7c2ab6fb6d9e72c44dd81fb444d5116b29"),
     "opencode": Pin(version=2, goldens_sha256="7b5b2a598bb3d1b2171df90f1e363b5debc4ba2a5d0fb1cd69dbb6b44f09ec4d"),
     "pi_agent": Pin(version=2, goldens_sha256="d97f5482122c8a55ed54c2d98d0a9a7bee20d26f8793ebdaa808cb84817a1a8a"),
+    "pi_roam": Pin(version=1, goldens_sha256="5eb57dfd21c37fa0d96caafd11f4f410d9a4a528b7571405b1ff6c3fb057c8e2"),
     "vscode": Pin(version=2, goldens_sha256="b4b59271cda3bade158f0424bf0da0298dc098750733c2d7d4cc40d737385206"),
 }
 
@@ -255,7 +256,7 @@ def test_an_unchanged_digest_or_a_higher_version_is_not_stale(released, data):
 
 
 TIME_FIELDS = ("at", "started_at", "ended_at", "completed_at", "timestamp")
-CONVERTED_TIMES = {"aider", "opencode", "vscode"}
+CONVERTED_TIMES = {"aider", "opencode", "pi_roam", "vscode"}
 
 
 @pytest.mark.parametrize("name,case", [(n, c) for n, c in LINE_CASES if n not in CONVERTED_TIMES])

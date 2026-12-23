@@ -91,7 +91,7 @@ cwd = {json.loads(raw.data).get("cwd") for _at, _rec, raw in records(snap) if ra
 assert "/work/proj" in cwd
 ```
 
-OpenCode and VS Code units have no line. Key them on the event's `external_id`.
+OpenCode, VS Code, and Pi Roam units have no line. Key them on the event's `external_id`.
 
 ## Account for every line and record
 
@@ -207,8 +207,8 @@ Redacting before capture changes byte offsets ([DESIGN.md](../DESIGN.md#scope-an
 
 ## Handle errors
 
-`DecodeError` is the base of the library's errors. OpenCode and VS Code have no
-cache key and raise on `cache_key`. [api.md](api.md) lists what each call raises.
+`DecodeError` is the base of the library's errors. OpenCode, VS Code, and Pi
+Roam have no cache key and raise on `cache_key`. [api.md](api.md) lists what each call raises.
 
 ```python runnable
 from harnesslog import DecodeError, NotCacheable
@@ -250,7 +250,9 @@ finally:
 Opening a WAL-mode database read-only creates its `-wal` and `-shm` files when
 they are absent. `OPENCODE.claims` opens every file not named `opencode.db`, so
 it does the same to any WAL-mode SQLite file it checks. Read a copy in a
-writable directory ([DESIGN.md](../DESIGN.md#local-invariants)).
+writable directory ([DESIGN.md](../DESIGN.md#local-invariants)). Pi Roam's
+sessions are WAL-mode databases too, but its reader creates no file and takes no
+lock, so you can read a session while it runs.
 
 ```python runnable
 import sqlite3

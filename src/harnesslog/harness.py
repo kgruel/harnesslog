@@ -9,8 +9,8 @@ no plugin discovery.
 A :class:`Bundle` is everything one decode may read: the source's lines, the
 side inputs the harness declared (raw bytes) and the facts it extracts, and a
 timezone for a format that writes local time. The decoders read nothing else,
-with one stated exception: OpenCode and VS Code are lifted verbatim and still
-read their own source (``Harness.lines`` is False for them).
+with one stated exception: the readers of OpenCode, VS Code and Pi Roam open
+their own source (``Harness.lines`` is False for them).
 """
 
 from __future__ import annotations
@@ -101,15 +101,15 @@ class Harness:
     fact_sources: Callable[[PurePath], tuple[PurePath, ...]] = _no_sources
     native: Callable[[Any], str | None] | None = None
     tool_aliases: Mapping[str, str] = field(default_factory=dict)
-    #: False for a harness lifted verbatim whose reader opens its own source (OpenCode, VS Code).
+    #: False for a harness whose reader opens its own source (OpenCode, VS Code, Pi Roam).
     lines: bool = True
     #: False when a unit can span lines (Aider's markdown), so new lines cannot be decoded on their own.
     unit_per_line: bool = True
     #: True for a format that writes local wall time (Aider): a bundle must name its timezone.
     local_time: bool = False
     #: The session-dedup strategy: a store identifies what it keeps by session id, not by file.
-    #: True where one file holds many sessions (Aider, OpenCode), and for Antigravity, whose path still
-    #: names its one conversation (so ``key`` gives one).
+    #: True where one file holds many sessions (Aider, OpenCode) or many conversations of one (Pi Roam), and for
+    #: Antigravity, whose path still names its one conversation. ``key`` gives one for the last two.
     container: bool = False
 
 

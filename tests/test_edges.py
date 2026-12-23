@@ -102,7 +102,7 @@ def test_public_error_hierarchy_and_follower_constructor_guards(tmp_path: Path) 
         hl.assemble(hl.Bundle(OPENCODE, tmp_path / "opencode.db"))
     with pytest.raises(ValueError, match="zone"):
         hl.Follower(dataclasses.replace(CLAUDE, local_time=True), tmp_path / "s1.jsonl")
-    for name in ("aider", "opencode", "vscode"):
+    for name in ("aider", "opencode", "pi_roam", "vscode"):
         with pytest.raises(ValueError, match="cannot be followed"):
             hl.Follower(BY_NAME[name], tmp_path / "x")
     with pytest.raises(ValueError, match="since"):
