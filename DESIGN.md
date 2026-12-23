@@ -165,7 +165,9 @@ Decoders emit flat records (`Session`, `Meta`, `PromptRec`, `ResponseRec`,
 - **Identity and lineage.** `Session` records open or name conversations, with
   `Harness.default_session` as the fallback. A conversation keeps at most one
   parent per lineage relation (`subagent`, `fork`, `resume`, `branch`). A second
-  link for the same relation is `IGNORED`. Events are numbered from 0 in arrival
+  link for the same relation is `IGNORED`, and so is one that names the
+  conversation itself. The parent is an id as the source spells it. Nothing looks
+  it up, so it may name a session whose log is absent. Events are numbered from 0 in arrival
   order (`sequence`). Tree nodes carry no `At` (NEXT-3).
 
 ## Caching and versioning
@@ -175,7 +177,7 @@ consumer may cache assembled output against three values:
 
 - `IR_VERSION` (currently `1`): bumped when the record or tree types change in
   shape or meaning.
-- `Harness.version` (currently `2` per format): bumped when a format's decoded
+- `Harness.version` (per format): bumped when a format's decoded
   output changes. `tests/test_invariants.py` pins each format's
   `(version, golden digest)` pair and compares the pins with those at the last
   release tag before HEAD. A changed digest needs a greater version, and a

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A conversation is never its own parent: the assembler counts a lineage link
+  that names the conversation itself as `Ignored`, for every format.
+
 ## [0.2.0] - 2026-12-21
 
 - Every `Harness.version` is 2: conversation bounds changed for every format

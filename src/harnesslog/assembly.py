@@ -71,7 +71,8 @@ Placement rules, which are the decisions the adapters each used to make alone:
   ran (``subagent``) and what it continues (``fork``, ``resume``, ``branch``),
   so a forked subagent keeps both. Each becomes a ``Conversation.lineage`` link
   (one ``conversation_links`` row); a second of the same relation is
-  ``IGNORED``. The parent stays the
+  ``IGNORED``, and so is a link that names the conversation itself. The name is
+  settled only at the end, so links are placed there. The parent stays the
   source's identity string: resolving it to a stored conversation is a read-time
   join, not something assembly can know.
 - **Arrival order.** A tool call takes its pairing slot and lends its time
@@ -341,7 +342,7 @@ class _Build:
         self.waiting: list[_Pending] = []
         self.waiting_for_key: dict[str, list[_Pending]] = {}
         self.calls_for_key: dict[str, list[_CallState]] = {}
-        self.lineage: list[Lineage] = []
+        self.lineage: list[LineageRec] = []
         self.superseded_external_ids: list[str] = []
         self.inherited_external_ids: list[str] = []
 
@@ -429,12 +430,13 @@ class Assembler:
         for results in build.early_results.values():
             for res in results:
                 self.ledger.record(res, Disposition.ORPHAN, "tool result with no call")
+        default = self.default_session
+        external_id = build.external_id or (default.external_id if default else None)
+        lineage = self._place_lineage(build.lineage, external_id)
         if build.empty:
             self.ledger.empty_conversations += 1
             return
 
-        default = self.default_session
-        external_id = build.external_id or (default.external_id if default else None)
         if external_id is None:
             raise AssemblyError("the decoder produced events but no Session, and no default_session was given")
         started_at = build.started_at or (default.started_at if default else None)
@@ -463,7 +465,7 @@ class Assembler:
                 workspace_path=build.workspace_path or (default.workspace_path if default else None),
                 branch=build.branch or (default.branch if default else None),
                 attributes={**(default.attributes if default else {}), **build.attributes},
-                lineage=tuple(build.lineage),
+                lineage=lineage,
                 superseded_external_ids=tuple(old for old in build.superseded_external_ids if old != external_id),
                 inherited_external_ids=tuple(old for old in build.inherited_external_ids if old != external_id),
             )
@@ -703,12 +705,21 @@ class Assembler:
     def _on_lineage(self, rec: LineageRec) -> None:
         build = self._current()
         build.note_time(rec.at)
-        containment = rec.kind in CONTAINMENT_KINDS
-        if any((link.kind in CONTAINMENT_KINDS) == containment for link in build.lineage):
-            self.ledger.record(rec, Disposition.IGNORED, "conversation already has a parent")
-            return
-        build.lineage.append(Lineage(kind=rec.kind, parent=rec.parent, anchor=rec.anchor))
-        self.ledger.record(rec, Disposition.LINEAGE)
+        build.lineage.append(rec)
+
+    def _place_lineage(self, recs: list[LineageRec], external_id: str | None) -> tuple[Lineage, ...]:
+        """The first link of each relation that names another conversation; the rest are ``IGNORED``."""
+        links: dict[bool, Lineage] = {}
+        for rec in recs:
+            containment = rec.kind in CONTAINMENT_KINDS
+            if rec.parent == external_id:
+                self.ledger.record(rec, Disposition.IGNORED, "names the conversation itself")
+            elif containment in links:
+                self.ledger.record(rec, Disposition.IGNORED, "conversation already has a parent")
+            else:
+                links[containment] = Lineage(kind=rec.kind, parent=rec.parent, anchor=rec.anchor)
+                self.ledger.record(rec, Disposition.LINEAGE)
+        return tuple(links.values())
 
     def _on_ignored(self, rec: Ignored) -> None:
         self.ledger.record(rec, Disposition.IGNORED, rec.reason)
