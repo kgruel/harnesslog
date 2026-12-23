@@ -59,6 +59,7 @@ _JVAL = st.recursive(
                 "type", "subtype", "role", "message", "content", "payload", "data", "timestamp",
                 "created_at", "uuid", "id", "sessionId", "step_index", "source", "status", "tool_calls",
                 "usage", "model", "name", "input", "arguments", "call_id", "info", "last_token_usage",
+                "internal_chat_message_metadata_passthrough", "content_item_kinds",
                 "output", "toolRequests", "toolUsage", "sessions", "via", "continuedInSessionId", "toolUseId",
                 "namespace", "goal", "objective", "parentSession", "sections",
             ]),

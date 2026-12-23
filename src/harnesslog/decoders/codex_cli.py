@@ -48,6 +48,7 @@ TOOL_ALIASES: dict[str, str] = {
     "write_stdin": "shell.stdin",
 }
 
+#: Openings that make a user message the harness's, with the name each is marked by.
 _INJECTED_MARKERS: dict[str, str] = {
     "# AGENTS.md instructions": "AGENTS.md",
     "<environment_context>": "environment_context",
@@ -56,6 +57,41 @@ _INJECTED_MARKERS: dict[str, str] = {
     "<subagent_notification>": "subagent_notification",
     "<turn_aborted>": "turn_aborted",
 }
+
+#: Tags that make a user message the harness's when it opens with one and closes with the same one.
+#: ``<external_KEY>``, for any key, is another. With the markers above and the warnings below these are the
+#: ones Codex itself reads as context and not as a person's message (``CONTEXTUAL_USER_FRAGMENT_MATCHERS``
+#: in its source).
+_INJECTED_TAGS = frozenset({
+    "agent_message_board_notification",
+    "codex_internal_context",
+    "goal_context",
+    "hook_prompt",
+    "skill",
+    "user_shell_command",
+})
+_OPENING_TAG = re.compile(r"<([a-z_][A-Za-z0-9_.-]*)[ >]")
+
+#: Warnings older versions of Codex wrote as user messages, each one line.
+_WARNING = re.compile(
+    r"Warning: (?:The maximum number of unified exec processes you can keep open is"
+    r"|apply_patch was requested via "
+    r"|Your account was flagged for potentially high-risk cyber activity)[^\n]*"
+)
+
+#: Codex's wrapper for a goal the person set themselves.
+_PERSONS_GOAL = '<codex_internal_context source="user_goal">'
+
+#: Kinds Codex states for a content item, outside ``user.*``, that do not make it the harness's: it does
+#: not say, a file the person sent could not be passed on, or the text is what was said aloud.
+_UNDECIDED_KINDS = frozenset({
+    "",
+    "unknown",
+    "images.preparation_error",
+    "images.unsupported",
+    "audio.unsupported",
+    "realtime_conversation.delegation",
+})
 
 _CACHE_ATTRIBUTE_KEYS = ("cached_input_tokens", "cache_read_input_tokens")
 
@@ -133,7 +169,7 @@ class CodexDecoder:
     | `inter_agent_communication_metadata` | Ignored | Routing metadata for messages between agents; the messages are `response_item/agent_message`. |
     | `world_state` | Ignored | An environment snapshot (sandbox, agents instructions), not conversation content. |
     | `compacted` | Ignored | A compaction record carrying the replaced history. |
-    | `response_item/message:user` | PromptRec | A human turn. Injected harness context (see `_INJECTED_MARKERS`) stays a prompt with `meta_text` blocks, so it never reaches user-text search. |
+    | `response_item/message:user` | PromptRec | A human turn. Injected harness context (see Injected context, below) stays a prompt with `meta_text` blocks, so it never reaches user-text search. |
     | `response_item/message:assistant` | ResponseRec, keyed by the item id when stated | A response of its own. Text before any user message is the preamble, not a synthesized prompt. |
     | `response_item/message:developer` | Ignored (`response_item/message:developer`) | Permissions, skill and multi-agent instructions the harness gives the model. |
     | `response_item/reasoning` | ResponseRec (thinking blocks, keyed by the item id when stated), or Ignored (`response_item/reasoning:no-summary`) | Only the summary is renderable; the encrypted content is opaque. Most items have an empty summary. |
@@ -186,6 +222,13 @@ class CodexDecoder:
     unkeyed. The decoder never groups items:
     no field says which model call an item belongs to, so a grouping would be a
     guess. A call attaches to the response its item opened.
+
+    Injected context. A user message is the harness's when Codex states a kind
+    for its content (``content_item_kinds``) and no kind is ``user.*``. Where the
+    log states no kind, or one that does not decide, the text does: its first
+    block opens with one of ``_INJECTED_MARKERS``, or is wrapped in one of
+    ``_INJECTED_TAGS``, or it is one of three old warnings. So text a person typed stays theirs, whatever it opens
+    with, in every log that states kinds. A goal the person set is theirs too.
 
     Standalone outputs. A ``function_call_output`` with a name and no
     ``call_id`` answers no call. Codex gives the model text from outside the
@@ -324,7 +367,7 @@ class CodexDecoder:
         role = payload.get("role")
         if role == "user":
             content = _content(payload.get("content"))
-            injected = _injected_marker(content)
+            injected = _injected_marker(content, _stated_kinds(payload, len(content)))
             if injected is not None:
                 content = _hidden(content, injected)
             return [PromptRec(at=at, content=content)]
@@ -450,20 +493,44 @@ def _standalone_source(payload: dict) -> str | None:
     return f"{namespace}.{name}" if isinstance(namespace, str) and namespace else name
 
 
-def _injected_marker(content: list[ContentBlock]) -> str | None:
-    """The harness marker a user message opens with, or None when a person wrote it.
+def _stated_kinds(payload: dict, count: int) -> list[str]:
+    """The kind Codex states for each of a message's ``count`` content items, or none when it states no such list."""
+    metadata = payload.get("internal_chat_message_metadata_passthrough")
+    kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
+    if not isinstance(kinds, list) or len(kinds) != count or not all(isinstance(kind, str) for kind in kinds):
+        return []
+    return kinds
 
-    The first text block decides. A message whose text does not open with a marker
-    is the person's, whatever else it carries.
+
+def _injected_marker(content: list[ContentBlock], kinds: list[str]) -> str | None:
+    """What injected a user message, or None when a person wrote it (see Injected context in :class:`CodexDecoder`).
+
+    ``kinds`` decides where it can. Otherwise the first text block does: a
+    message whose text does not open with a marker is the person's, whatever
+    else it carries.
     """
-    for block in content:
-        if block.block_type == "text":
-            text = str(block.content.get("text", "")).lstrip()
-            for prefix, marker in _INJECTED_MARKERS.items():
-                if text.startswith(prefix):
-                    return marker
-            return None
-    return None
+    if any(kind.startswith("user.") for kind in kinds):
+        return None
+    marker = next((_text_marker(str(b.content.get("text", ""))) for b in content if b.block_type == "text"), None)
+    if marker is None and kinds and _UNDECIDED_KINDS.isdisjoint(kinds):
+        return kinds[0]
+    return marker
+
+
+def _text_marker(text: str) -> str | None:
+    """The harness marker ``text`` opens with, or the harness tag that wraps it."""
+    text = text.strip()
+    for prefix, marker in _INJECTED_MARKERS.items():
+        if text.startswith(prefix):
+            return marker
+    if _WARNING.fullmatch(text):
+        return "warning"
+    opening = _OPENING_TAG.match(text)
+    if opening is None or text.startswith(_PERSONS_GOAL):
+        return None
+    tag = opening.group(1)
+    known = tag in _INJECTED_TAGS or tag.startswith("external_")
+    return tag if known and text.endswith(f"</{tag}>") else None
 
 
 def _reasoning_summary_texts(payload: dict) -> list[str]:

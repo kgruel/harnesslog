@@ -452,6 +452,8 @@ Response attribute `away_summary` is a recap written for a person who had been a
 
 ### `harnesslog.decoders.codex_cli.HARNESS`
 
+A user message Codex wrote itself, such as a skill's text, is a prompt with `meta_text` blocks. `meta_source` names the marker it opens with, or the kind Codex states for it.
+
 Conversation attribute `goal` is the last objective the thread was set to work toward.
 
 A `function_call_output` with a name and no `call_id` is a prompt, not a tool result: text from outside the thread, in `meta_text` blocks whose `meta_source` is `<namespace>.<name>`.

@@ -22,6 +22,13 @@
     `meta_text` blocks. Codex gives the model text from outside the thread in
     that shape, and it answers no call. With no name it stays `Unknown`.
   - `event_msg/thread_goal_updated` is the conversation attribute `goal`.
+  - A user message is marked as injected when Codex states a kind for its
+    content and none is `user.*`. Where the log states no kind, the text
+    decides, and more openings are known: `<skill>`,
+    `<codex_internal_context>`, `<goal_context>`, `<user_shell_command>`,
+    `<hook_prompt>`, `<agent_message_board_notification>`, `<external_...>`
+    and three old warnings. These were decoded as if a person had typed them. A
+    goal the person set stays theirs.
 - Pi: `session_info` is the conversation attribute `title`. The last name wins,
   and an empty one clears it.
 - Pi: the header's `parentSession` is read. A session the sub-agent extension

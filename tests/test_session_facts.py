@@ -245,6 +245,58 @@ def test_codex_bookkeeping_changes_only_the_ledger(data, talk, extra):
     assert assembly.ledger.count(Disposition.UNKNOWN) == 0
 
 
+# --- Codex: who wrote a user message
+
+
+_HARNESS_TEXT = {
+    "# AGENTS.md instructions for /w\n\nrules": "AGENTS.md",
+    "<environment_context>\n<cwd>/w</cwd>\n</environment_context>": "environment_context",
+    "<skill>\n<name>demo</name>\n</skill>": "skill",
+    '<codex_internal_context source="goal">\nkeep going\n</codex_internal_context>': "codex_internal_context",
+    "<goal_context>\nkeep going\n</goal_context>": "goal_context",
+    "<user_shell_command>\n<command>ls</command>\n</user_shell_command>": "user_shell_command",
+    '<hook_prompt hook_run_id="h1">check it</hook_prompt>': "hook_prompt",
+    "<external_ci_status>green</external_ci_status>": "external_ci_status",
+    "<agent_message_board_notification>x</agent_message_board_notification>": "agent_message_board_notification",
+    "Warning: apply_patch was requested via exec_command. Use the apply_patch tool instead of exec_command.": "warning",
+}
+_PERSONS_TEXT = [
+    "fix the test",
+    "<skill> is a tag I do not know",
+    "<skill>demo</skill> what does this do?",
+    "<div>\n</div>",
+    "look at <skill>demo</skill>",
+    '<codex_internal_context source="user_goal">\nUser set the goal: "ship"\n</codex_internal_context>',
+    "<send_user_message_question_reply>yes</send_user_message_question_reply>",
+    "Warning: apply_patch was requested via exec_command.\nWhy do I see this?",
+]
+
+
+@pytest.mark.parametrize(("stated", "decides"), [
+    (None, None),
+    (["unknown"], None),
+    (["realtime_conversation.delegation"], None),
+    (["user.text", "user.text"], None),  # not one kind for each content item
+    ("user.text", None),
+    (["user.text"], "person"),
+    (["user.goal"], "person"),
+    (["skills.selected_skill_instructions"], "harness"),
+    (["a_kind.not_seen_yet"], "harness"),
+])
+@pytest.mark.parametrize("text", [*_HARNESS_TEXT, *_PERSONS_TEXT])
+def test_the_stated_kind_says_who_wrote_a_message_and_the_text_only_where_it_does_not(text, stated, decides):
+    metadata = {} if stated is None else {"internal_chat_message_metadata_passthrough": {"content_item_kinds": stated}}
+    message = _item(type="message", role="user", content=[{"type": "input_text", "text": text}], **metadata)
+    (prompt,) = _only(_codex([_CODEX_META, message])).prompts
+    (block,) = prompt.content
+    marker = _HARNESS_TEXT.get(text)
+    if decides == "person" or (decides is None and marker is None):
+        assert (block.block_type, block.content) == ("text", {"text": text})
+    else:
+        assert block.block_type == "meta_text"
+        assert block.content == {"meta_text": text, "meta_source": marker or stated[0]}
+
+
 # --- Codex: input shaped as a tool result, and the thread's goal
 
 
