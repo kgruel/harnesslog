@@ -49,6 +49,7 @@ from typing import Any
 
 from harnesslog import _journal
 from harnesslog._lift import (
+    DATABASE_ERRORS,
     AdapterParseError,
     discover_files,
     epoch_ms_to_iso,
@@ -176,7 +177,7 @@ def journal(path: Path, so_far: Iterable[Line] = ()) -> bytes:
                       if not row[0].startswith("sqlite_")}
             _check_versions(conn, path, tables)
             return _journal.additions(_rows(conn, tables), so_far, left_out=_left_out(conn, tables))
-    except (sqlite3.Error, UnicodeDecodeError) as e:
+    except DATABASE_ERRORS as e:
         raise AdapterParseError(f"Pi Roam source {path} could not be read as SQLite: {e}") from e
 
 

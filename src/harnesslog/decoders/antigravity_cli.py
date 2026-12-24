@@ -63,14 +63,13 @@ Known gaps, each named where it is decided:
 
 import json
 import re
-import sqlite3
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 
-from harnesslog._lift import decode_text, load_jsonl_text, open_external_db
+from harnesslog._lift import DATABASE_ERRORS, decode_text, load_jsonl_text, open_external_db
 from harnesslog.assembly import read_jsonl
 from harnesslog.harness import Bundle, Harness, SessionKey
 from harnesslog.lines import Line
@@ -546,7 +545,7 @@ def _load_summary_workspaces(db_path: Path) -> dict[str, str]:
             rows = conn.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries").fetchall()
         finally:
             conn.close()
-    except sqlite3.Error:
+    except DATABASE_ERRORS:
         return {}
     workspaces: dict[str, str] = {}
     for row in rows:
@@ -688,7 +687,7 @@ def _resolve_model(transcript_path: Path) -> str | None:
             rows = conn.execute("SELECT data FROM gen_metadata").fetchall()
         finally:
             conn.close()
-    except sqlite3.Error:
+    except DATABASE_ERRORS:
         return None
     models = {
         m

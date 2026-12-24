@@ -10,7 +10,7 @@ import json
 import os
 import sqlite3
 import tempfile
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 
 import pytest
@@ -186,3 +186,59 @@ def test_any_antigravity_summaries_give_a_string_or_no_workspace(rows):
             assert workspace == "/w"
         assert workspace is None or isinstance(workspace, str)
         assert Follower(ANTIGRAVITY, step).bundle.facts["workspace"] == workspace
+
+
+_DATABASES = {
+    "opencode": {
+        "session": {"id": "s", "directory": "/w", "parent_id": None, "time_created": 1, "time_updated": 2},
+        "message": {"id": "m", "session_id": "s", "data": '{"role": "user"}', "time_created": 1, "time_updated": 2},
+        "part": {"id": "p", "message_id": "m", "session_id": "s", "data": '{"type": "text", "text": "hi"}',
+                 "time_created": 1, "time_updated": 2},
+    },
+    "opencode 2": {
+        "session_v2": {"id": "s", "directory": "/w", "parent_id": None, "fork_session_id": None, "time_created": 1,
+                       "time_updated": 2},
+        "session_message": {"id": "m", "session_id": "s", "type": "user", "seq": 1, "time_created": 1,
+                            "time_updated": 2, "data": "{}"},
+    },
+    "antigravity workspaces": {
+        "conversation_summaries": {"conversation_id": "c1", "workspace_uris": '["file:///w"]'},
+    },
+    "antigravity model": {"gen_metadata": {"data": b"\x0a\x02hi"}},
+}
+
+
+@pytest.mark.parametrize("which", _DATABASES)
+@settings(_SETTINGS, max_examples=150)
+@given(data=st.data())
+def test_a_damaged_database_is_read_or_is_a_decode_error(which, data):
+    """Wherever the damage is. Where it is in the names of the tables, SQLite names one that is no UTF-8."""
+    tables = _DATABASES[which]
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("PRAGMA page_size = 1024")
+        for name, row in tables.items():
+            conn.execute(f"CREATE TABLE {name} ({', '.join(row)})")
+            conn.execute(f"INSERT INTO {name} VALUES ({', '.join('?' * len(row))})", [*row.values()])
+        conn.commit()
+        damaged = bytearray(conn.serialize())
+    names = [at for name in tables for at in (damaged.find(name.encode()), damaged.rfind(name.encode()))]
+    places = st.sampled_from(names) | st.integers(0, len(damaged) - 1)
+    for at, junk in data.draw(st.lists(st.tuples(places, st.binary(min_size=1, max_size=8)), min_size=1, max_size=3)):
+        damaged[at:at + len(junk)] = junk
+    with tempfile.TemporaryDirectory() as tmp:
+        if which.startswith("opencode"):
+            path = Path(tmp) / "a.db"  # a name by which nothing is decided
+            path.write_bytes(damaged)
+            assert OPENCODE.claims(path) in (True, False)
+            with suppress(DecodeError):
+                assemble(open_file(OPENCODE, path))
+            return
+        root = Path(tmp) / "agroot"
+        step = root / "brain" / "c1" / ".system_generated" / "logs" / "transcript_full.jsonl"
+        step.parent.mkdir(parents=True)
+        step.write_bytes(b'{"step_index": 0}\n')
+        path = root / ("conversation_summaries.db" if "workspaces" in which else "conversations/c1.db")
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(damaged)
+        facts = open_file(ANTIGRAVITY, step).facts
+        assert all(facts[name] is None or isinstance(facts[name], str) for name in ("workspace", "model"))

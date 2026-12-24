@@ -8,6 +8,10 @@
   decoded in a time that grows with its length and not with its square: 100,000
   repeats take seconds, where they took many minutes. What comes out is the same,
   the ids of repeated calls included, so `Harness.version` stays.
+- A damaged OpenCode database whose tables have a name that is no UTF-8 is an
+  `AdapterParseError`, and `claims` says no to it. Such a database beside an
+  Antigravity transcript costs the workspace or the model, and not the transcript.
+  Both raised a `UnicodeDecodeError`.
 
 ## [0.3.0] - 2026-12-24
 

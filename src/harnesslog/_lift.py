@@ -64,6 +64,11 @@ def discover_files(
                 yield match
 
 
+#: What reading a damaged database raises. SQLite names what it cannot make out, and where that is no
+#: UTF-8 Python fails to say so.
+DATABASE_ERRORS = (sqlite3.Error, UnicodeDecodeError)
+
+
 def open_external_db(path: Path) -> sqlite3.Connection:
     """Open an external SQLite database in read-only mode.
 

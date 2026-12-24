@@ -25,7 +25,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path, PurePath
 
-from harnesslog._lift import AdapterParseError, epoch_ms_to_iso, json_integer, open_external_db
+from harnesslog._lift import DATABASE_ERRORS, AdapterParseError, epoch_ms_to_iso, json_integer, open_external_db
 from harnesslog.harness import Bundle, Harness, SessionKey
 from harnesslog.lines import Line
 from harnesslog.records import (
@@ -111,7 +111,7 @@ def can_handle(path: Path) -> bool:
     try:
         with closing(open_external_db(path)) as conn:
             tables = _Database(conn, path).tables
-    except (sqlite3.Error, AdapterParseError):
+    except (*DATABASE_ERRORS, AdapterParseError):
         return False
     return {"session", "message", "part"} <= tables or {"session_v2", "session_message"} <= tables
 
@@ -197,13 +197,13 @@ def read_rows(bundle: Bundle) -> Iterator[dict]:
         raise AdapterParseError(f"OpenCode source {path} is not a file")
     try:
         conn = open_external_db(path)
-    except sqlite3.Error as e:
+    except DATABASE_ERRORS as e:
         raise AdapterParseError(f"OpenCode source {path} could not be opened as SQLite: {e}") from e
     try:
         size = sum(p.stat().st_size for p in map(Path, change_paths(path)) if p.is_file())
         conn.execute("BEGIN")  # Read one consistent projection, including uncheckpointed WAL rows.
         yield from _rows(_Database(conn, path, size), path)
-    except sqlite3.Error as e:
+    except DATABASE_ERRORS as e:
         raise AdapterParseError(f"OpenCode source {path} could not be read as SQLite: {e}") from e
     finally:
         conn.close()
