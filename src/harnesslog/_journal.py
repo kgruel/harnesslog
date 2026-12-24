@@ -34,14 +34,6 @@ _CAPTURED = b'{"captured":'
 
 
 @dataclass(frozen=True)
-class Stated:
-    """The last line that states a row. ``said`` is its sum, or the line itself where no ``captured`` line gives one."""
-
-    n: int
-    said: str | bytes
-
-
-@dataclass(frozen=True)
 class Read:
     """A journal's lines, by what each is. An erased line is none of them."""
 
@@ -62,13 +54,14 @@ def additions(rows: Iterable[tuple[str, bytes]], so_far: Iterable[Line], **also:
 
     ``rows`` are all there are now, each by its name with its :func:`row_line`.
     ``also`` goes into the ``captured`` line, and is no reason to write one.
+    ``so_far`` is gone through once and not held, so it need not be in memory.
     """
     known = _stated(so_far)
     new: list[bytes] = []
     captured: list[tuple[str, str | None]] = []
     for name, line in rows:
-        last, sum_ = known.pop(name, None), _sum(line)
-        if last is None or (last.said if isinstance(last.said, str) else _sum(last.said)) != sum_:
+        (_, last), sum_ = known.pop(name, (0, None)), _sum(line)
+        if last != sum_:
             new.append(line)
             captured.append((name, sum_))
     captured += [(name, None) for name in sorted(known)]
@@ -81,7 +74,7 @@ def additions(rows: Iterable[tuple[str, bytes]], so_far: Iterable[Line], **also:
 def read(lines: Iterable[Line]) -> Read:
     """Sort a journal's lines. A row whose last line is erased is not among ``rows``, whatever an older line says."""
     lines = [line for line in lines if line.data is not None]
-    last = {stated.n: name for name, stated in _stated(lines).items()}
+    last = {n: name for name, (n, _) in _stated(lines).items()}
     found = Read({}, [], [], [])
     for line in lines:
         assert line.data is not None
@@ -122,22 +115,22 @@ def conversation_of(line: bytes) -> int | str | None:
     return json.loads(match[2]) if match else None
 
 
-def _stated(lines: Iterable[Line]) -> dict[str, Stated]:
-    """Where each row is last stated. A ``captured`` line goes by the numbers of the lines before it, so it also knows
-    of those that are erased."""
-    rows: dict[str, Stated] = {}
+def _stated(lines: Iterable[Line]) -> dict[str, tuple[int, str]]:
+    """The number and the sum of each row's last line. A ``captured`` line goes by the numbers of the lines before it,
+    so it also knows of those that are erased."""
+    rows: dict[str, tuple[int, str]] = {}
     for line in lines:
         if line.data is None:
             continue
         if (name := _name(line.data)) is not None:
-            rows[name] = Stated(line.n, line.data)
+            rows[name] = line.n, _sum(line.data)
         elif (captured := _captured(line.data)) is not None:
             n = line.n - sum(said is not None for _, said in captured)
             for name, said in captured:
                 if said is None:
                     rows.pop(name, None)
                 else:
-                    rows[name] = Stated(n, said)
+                    rows[name] = n, said
                     n += 1
     return rows
 
