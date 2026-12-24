@@ -5,7 +5,9 @@ assembler (:mod:`harnesslog.assembly`) decides where they attach.
 
 This reader still opens its own source: it reads OpenCode's SQLite database
 inside one read transaction, which is what makes rows that are still in the
-write-ahead log (``opencode.db-wal``, not yet checkpointed) visible. A bundle
+write-ahead log (``opencode.db-wal``, not yet checkpointed) visible. The file
+may come from somebody else, and a schema is a program: :class:`_Database` reads
+rows that are stored, and gives up on a file that costs more than its size. A bundle
 for this harness carries only the path (``Harness.lines`` is False), so its
 decode is not a function of the bundle and has no cache key. :func:`change_paths`
 names the files whose change means the database may have changed. It is not ``Harness.fact_sources``, which names the files
@@ -73,6 +75,13 @@ _IGNORED_PART_TYPES = frozenset({"step-start", "step-finish", "patch"})
 
 _SQLITE_INT_RANGE = range(-(2**63), 2**63)
 
+# What reading a database may take: so many steps of SQLite's machine and so many bytes of rows for each byte of its
+# files, and so many besides. OpenCode's own take a tenth of a step and one byte. The steps besides, six seconds of
+# them, are for one without its indexes, which is gone through once for each session.
+_STEPS, _STEPS_A_BYTE = 1_000_000_000, 10
+_BYTES, _BYTES_A_BYTE = 1 << 20, 8
+_LOOK_EVERY = 10_000  # steps
+
 
 def discover(locations=None) -> Iterator[Path]:
     """Every OpenCode database."""
@@ -101,8 +110,8 @@ def can_handle(path: Path) -> bool:
         return True
     try:
         with closing(open_external_db(path)) as conn:
-            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
-    except sqlite3.Error:
+            tables = _Database(conn, path).tables
+    except (sqlite3.Error, AdapterParseError):
         return False
     return {"session", "message", "part"} <= tables or {"session_v2", "session_message"} <= tables
 
@@ -115,6 +124,61 @@ def change_paths(path: PurePath) -> tuple[PurePath, ...]:
     a change signal: a commit that is still in the log would be invisible.
     """
     return (path, path.with_name(path.name + "-wal"))
+
+
+class _Database:
+    """An OpenCode database, of which only what is stored is read, and no more than its files can hold.
+
+    A view may count for days, and so may the expression of a generated column,
+    or make a value of a gigabyte. A file of a few kB may also be built to name
+    one page many times over, which makes rows without end. So a table is one
+    only if it is stored, no column of it that is read may be computed, and
+    AdapterParseError ends a reading that takes more than :data:`_STEPS` or
+    :data:`_BYTES` allow for the size of the files.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, path: Path, size: int = 0) -> None:
+        self._conn, self._path = conn, path
+        self._steps, self._bytes = _STEPS + _STEPS_A_BYTE * size, _BYTES + _BYTES_A_BYTE * size
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, max(size, 1 << 20))  # no value is larger than its file
+        conn.set_progress_handler(self._step, _LOOK_EVERY)
+        # A virtual table is a program too, and has no page of its own. A view that says it is a table SQLite refuses.
+        stored = self.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND rootpage > 0")
+        self.tables = frozenset(row[0] for row in stored)
+
+    def _step(self) -> bool:
+        self._steps -= _LOOK_EVERY
+        return self._steps < 0
+
+    def columns(self, table: str) -> frozenset[str]:
+        """The columns of ``table``, none when it is not there or is not stored."""
+        if table not in self.tables:
+            return frozenset()
+        # hidden: 0 for a column that is stored, 2 or 3 for one that is computed
+        columns = {row["name"]: row["hidden"] for row in self.rows(f"PRAGMA table_xinfo({table})")}
+        if any(columns.values()):
+            raise AdapterParseError(f"OpenCode source {self._path} has computed columns in {table}")
+        return frozenset(columns)
+
+    def must_have(self, *tables: str) -> None:
+        for table in tables:
+            if not self.columns(table):
+                raise AdapterParseError(f"OpenCode source {self._path} has no readable {table} table")
+
+    def rows(self, sql: str, given: tuple = ()) -> Iterator[sqlite3.Row]:
+        try:
+            for row in self._conn.execute(sql, given):
+                self._bytes -= sum(len(value) if isinstance(value, (str, bytes)) else 8 for value in row)
+                if self._bytes < 0:
+                    raise self._too_much()
+                yield row
+        except sqlite3.OperationalError as e:
+            if self._steps < 0:
+                raise self._too_much() from e
+            raise
+
+    def _too_much(self) -> AdapterParseError:
+        return AdapterParseError(f"OpenCode source {self._path} takes more to read than a file of its size can hold")
 
 
 def read_rows(bundle: Bundle) -> Iterator[dict]:
@@ -136,19 +200,20 @@ def read_rows(bundle: Bundle) -> Iterator[dict]:
     except sqlite3.Error as e:
         raise AdapterParseError(f"OpenCode source {path} could not be opened as SQLite: {e}") from e
     try:
+        size = sum(p.stat().st_size for p in map(Path, change_paths(path)) if p.is_file())
         conn.execute("BEGIN")  # Read one consistent projection, including uncheckpointed WAL rows.
-        yield from _rows(conn, path)
+        yield from _rows(_Database(conn, path, size), path)
     except sqlite3.Error as e:
         raise AdapterParseError(f"OpenCode source {path} could not be read as SQLite: {e}") from e
     finally:
         conn.close()
 
 
-def _rows(conn: sqlite3.Connection, path: Path) -> Iterator[dict]:
-    session_columns = {row[1] for row in conn.execute("PRAGMA table_info(session)")}
-    current = bool(conn.execute("PRAGMA table_info(session_v2)").fetchone())
+def _rows(db: _Database, path: Path) -> Iterator[dict]:
+    session_columns = db.columns("session")
+    current = bool(db.columns("session_v2"))
     if current:
-        yield from _v2_rows(conn, path)
+        yield from _v2_rows(db, path)
     if not session_columns and current:
         return
     if not session_columns:
@@ -158,24 +223,26 @@ def _rows(conn: sqlite3.Connection, path: Path) -> Iterator[dict]:
     # Prefer the migrated projection, including edits made after the migration.
     remaining = "WHERE id NOT IN (SELECT id FROM session_v2)" if current else ""
     try:
-        sessions = conn.execute(
+        sessions = list(db.rows(
             f"SELECT id, directory, {parent} AS parent_id, time_created, time_updated "
             f"FROM session {remaining} ORDER BY time_created"
-        ).fetchall()
+        ))
     except sqlite3.OperationalError as e:
         raise AdapterParseError(f"OpenCode source {path} has no readable session table: {e}") from e
+    if sessions:
+        db.must_have("message", "part")
 
     for session in sessions:
         session_id = session["id"]
         try:
-            messages = conn.execute(
+            messages = list(db.rows(
                 "SELECT id, session_id, data, time_created, time_updated FROM message "
                 "WHERE session_id = ? ORDER BY time_created, id",
                 (session_id,),
-            ).fetchall()
+            ))
         except sqlite3.OperationalError as e:
             raise AdapterParseError(f"OpenCode source {path} has no readable message table: {e}") from e
-        parts = _parts_by_message(conn, session_id, path)
+        parts = _parts_by_message(db, session_id, path)
 
         yield {
             "table": "session",
@@ -199,28 +266,29 @@ def _rows(conn: sqlite3.Connection, path: Path) -> Iterator[dict]:
                     yield {"table": "part", "row": dict(part)}
 
 
-def _v2_rows(conn: sqlite3.Connection, path: Path) -> Iterator[dict]:
+def _v2_rows(db: _Database, path: Path) -> Iterator[dict]:
     """Read native 2.x messages by seq; split assistant parts precede legacy inline content."""
     try:
-        has_parts = bool(conn.execute("PRAGMA table_info(session_part)").fetchone())
-        has_legacy = bool(conn.execute("PRAGMA table_info(message)").fetchone())
-        sessions = conn.execute(
+        has_parts, has_legacy = bool(db.columns("session_part")), bool(db.columns("message"))
+        sessions = list(db.rows(
             "SELECT id, directory, parent_id, fork_session_id, time_created, time_updated "
             "FROM session_v2 ORDER BY time_created, id"
-        )
+        ))
+        if sessions:
+            db.must_have("session_message")
         for session in sessions:
-            messages = conn.execute(
+            messages = list(db.rows(
                 "SELECT id, session_id, type, seq, time_created, time_updated, data FROM session_message "
                 "WHERE session_id = ? ORDER BY seq", (session["id"],),
-            ).fetchall()
+            ))
             parts: dict[str, list[sqlite3.Row]] = {}
             if has_parts:
-                for row in conn.execute(
+                for row in db.rows(
                     "SELECT message_id, session_id, ordinal, type, call_id, time_created, time_updated, data "
                     "FROM session_part WHERE session_id = ? ORDER BY message_id, ordinal", (session["id"],),
                 ):
                     parts.setdefault(row["message_id"], []).append(row)
-            originals = _v1_usage_for_v2(conn, session["id"], messages) if has_legacy else {}
+            originals = _v1_usage_for_v2(db, session["id"], messages) if has_legacy else {}
             revision = _revision(session, messages, parts, original_usage=originals)
             yield {"table": "session", "row": dict(session), "content_revision": revision}
             for row in messages:
@@ -243,11 +311,11 @@ def _v2_rows(conn: sqlite3.Connection, path: Path) -> Iterator[dict]:
         raise AdapterParseError(f"OpenCode source {path} has no readable 2.x session projection: {e}") from e
 
 
-def _v1_usage_for_v2(conn: sqlite3.Connection, session_id: str, messages: list[sqlite3.Row]) -> dict:
+def _v1_usage_for_v2(db: _Database, session_id: str, messages: list[sqlite3.Row]) -> dict:
     """Recover measurements the upstream v1 migration omitted from its v2 rows."""
     originals: dict[str, dict] = {}
     summaries: dict[str, list[dict]] = {}
-    for row in conn.execute("SELECT id, data FROM message WHERE session_id = ?", (session_id,)):
+    for row in db.rows("SELECT id, data FROM message WHERE session_id = ?", (session_id,)):
         data = _json_object(row["data"])
         if not data or data.get("role") != "assistant" or not isinstance(data.get("tokens"), dict):
             continue
@@ -301,18 +369,17 @@ def _revision(session: sqlite3.Row, messages: list[sqlite3.Row], parts: dict[str
     return digest.hexdigest()
 
 
-def _parts_by_message(conn: sqlite3.Connection, session_id: str, path: Path) -> dict[str, list[sqlite3.Row]]:
+def _parts_by_message(db: _Database, session_id: str, path: Path) -> dict[str, list[sqlite3.Row]]:
+    grouped: dict[str, list[sqlite3.Row]] = {}
     try:
-        rows = conn.execute(
+        for row in db.rows(
             "SELECT id, message_id, session_id, data, time_created, time_updated FROM part "
             "WHERE session_id = ? ORDER BY time_created, id",
             (session_id,),
-        ).fetchall()
+        ):
+            grouped.setdefault(row["message_id"], []).append(row)
     except sqlite3.OperationalError as e:
         raise AdapterParseError(f"OpenCode source {path} has no readable part table: {e}") from e
-    grouped: dict[str, list[sqlite3.Row]] = {}
-    for row in rows:
-        grouped.setdefault(row["message_id"], []).append(row)
     return grouped
 
 

@@ -109,6 +109,9 @@
   own sources (`Harness.lines` is `False`). Their decodes are not pure functions
   of `Bundle`, and `cache_key` raises `NotCacheable` for them. Their bundles hold
   only a path, and a `Follower` cannot follow them.
+- A database may come from somebody else, and its schema is a program that runs
+  when it is read. OpenCode's reader takes rows of stored tables only, and ends
+  when it has taken more steps or bytes than the size of the files accounts for.
 - Discovery (`discover`) and fact extraction (`facts`) also live at the edge.
   So does OpenCode's `claims`, which opens a file not named `opencode.db`.
   Every other `claims` reads only the path.

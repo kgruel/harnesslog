@@ -63,6 +63,13 @@
   the session's file holds the agent's conversation too.
 - A conversation is never its own parent: the assembler counts a lineage link
   that names the conversation itself as `Ignored`, for every format.
+- OpenCode's reader takes only rows that are stored. A `session` table that is a
+  view, a virtual table or has computed columns could count for days, or make a
+  value of a gigabyte, on whoever reads a database that somebody else sent. A
+  view or a virtual table counts as absent, and computed columns raise
+  `AdapterParseError`. So does a database that takes far more steps or bytes to
+  read than files of its size can hold, as one whose pages name each other over
+  and over does. No database that OpenCode writes is read differently.
 
 ## [0.2.0] - 2026-12-21
 

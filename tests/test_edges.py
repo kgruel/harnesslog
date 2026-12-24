@@ -348,6 +348,140 @@ def test_opencode_wal_change_paths_and_vscode_lenient_reader(tmp_path: Path, gol
     assert out and any(type(rec).__name__ == "Unknown" for _, rec, _ in out)
 
 
+# The tables OpenCode's reader reads, by its two layouts: each with the columns and the one row of a session that says
+# what it was given to say.
+_OC_ROWS = {
+    "v1": {
+        "session": {"id": "'s'", "directory": "'/{said}'", "parent_id": "NULL", "time_created": "1", "time_updated": "2"},
+        "message": {"id": "'m'", "session_id": "'s'", "data": """'{{"role":"assistant","modelID":"{said}"}}'""",
+                    "time_created": "1", "time_updated": "2"},
+        "part": {"id": "'p'", "message_id": "'m'", "session_id": "'s'", "data": """'{{"type":"text","text":"{said}"}}'""",
+                 "time_created": "1", "time_updated": "2"},
+    },
+    "v2": {
+        "session_v2": {"id": "'s'", "directory": "'/{said}'", "parent_id": "NULL", "fork_session_id": "NULL",
+                       "time_created": "1", "time_updated": "2"},
+        "session_message": {"id": "'m'", "session_id": "'s'", "type": "'assistant'", "seq": "1", "time_created": "1",
+                            "time_updated": "2", "data": """'{{"model":{{"id":"{said}"}}}}'"""},
+        "session_part": {"message_id": "'m'", "session_id": "'s'", "ordinal": "1", "type": "'text'", "call_id": "NULL",
+                         "time_created": "1", "time_updated": "2", "data": """'{{"type":"text","text":"{said}"}}'"""},
+    },
+}
+_COUNTED = "(WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r WHERE x < 1000000) SELECT count(*) FROM r)"
+
+
+def _oc_program(kind: str, table: str, row: dict[str, str]) -> str:
+    """``table`` with its row as something SQLite works out when it is read."""
+    first, *others = row
+    if kind == "virtual":
+        return f"CREATE VIRTUAL TABLE {table} USING fts5({', '.join(row)}); INSERT INTO {table} VALUES ({', '.join(row.values())})"
+    if kind == "computed":
+        long = {column: f"iif(length(printf('%.*c', 2000000, 'x')) > 1, {value}, 0)" for column, value in row.items()}
+        computed = [f"{column} GENERATED ALWAYS AS ({long[column]})" for column in others]
+        return f"CREATE TABLE {table} ({', '.join([first, *computed])}); INSERT INTO {table} VALUES ({row[first]})"
+    row = {**row, "time_created": _COUNTED} if kind == "counting view" else row
+    view = f"CREATE VIEW {table} AS SELECT {', '.join(f'{value} AS {column}' for column, value in row.items())}"
+    if kind == "view called a table":  # SQLite goes by the statement alone
+        view += "; CREATE TABLE at (x); PRAGMA writable_schema = ON; UPDATE sqlite_schema SET type = 'table', rootpage = "
+        view += f"(SELECT rootpage FROM sqlite_schema WHERE name = 'at') WHERE name = '{table}'"
+    return view
+
+
+@pytest.mark.parametrize("kind", ["stored", "view", "counting view", "view called a table", "computed", "virtual"])
+@pytest.mark.parametrize(("layout", "table"), [(layout, table) for layout, tables in _OC_ROWS.items() for table in tables])
+def test_opencode_reads_rows_that_are_stored_and_runs_no_schema(tmp_path: Path, layout: str, table: str, kind: str) -> None:
+    db = tmp_path / "opencode.db"
+    writer = sqlite3.connect(db)
+    for name, row in _OC_ROWS[layout].items():
+        row = {column: value.format(said="planted" if name == table else "stored") for column, value in row.items()}
+        if name == table and kind != "stored":
+            writer.executescript(_oc_program(kind, name, row))
+        else:
+            writer.execute(f"CREATE TABLE {name} ({', '.join(row)})")
+            writer.execute(f"INSERT INTO {name} VALUES ({', '.join(row.values())})")
+    writer.commit()
+    writer.close()
+    try:
+        read = repr(hl.assemble(hl.Bundle(OPENCODE, db)).conversations)
+    except hl.AdapterParseError:
+        assert kind != "stored"
+    else:
+        assert ("planted" in read) == (kind == "stored") and ("stored" in read)
+
+
+@pytest.mark.parametrize("kind", ["view", "virtual"])
+def test_opencode_goes_past_what_is_no_table(tmp_path: Path, kind: str) -> None:
+    """A view under the name of the newer layout's table does not hide the sessions that are there."""
+    db = tmp_path / "opencode.db"
+    with sqlite3.connect(db) as writer:
+        for name, row in _OC_ROWS["v1"].items():
+            writer.execute(f"CREATE TABLE {name} ({', '.join(row)})")
+            writer.execute(f"INSERT INTO {name} VALUES ({', '.join(v.format(said='stored') for v in row.values())})")
+        said = {column: value.format(said="planted") for column, value in _OC_ROWS["v2"]["session_v2"].items()}
+        writer.executescript(_oc_program(kind, "session_v2", said))
+    writer.close()
+    (conversation,) = hl.assemble(hl.Bundle(OPENCODE, db)).conversations
+    assert "stored" in repr(conversation) and "planted" not in repr(conversation)
+
+
+def _oc_sessions(db: Path, sessions: int, *, index: bool) -> None:
+    writer = sqlite3.connect(db)
+    for name, row in _OC_ROWS["v1"].items():
+        writer.execute(f"CREATE TABLE {name} ({', '.join(row)})")
+        whose = "id" if name == "session" else "session_id"
+        if index and name != "session":
+            writer.execute(f"CREATE INDEX of_{name} ON {name} (session_id)")
+        columns = ", ".join(f"'s' || n AS {c}" if c == whose else f"{v.format(said='x' * 80)} AS {c}" for c, v in row.items())
+        count = f"WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < {sessions})"
+        writer.execute(f"{count} INSERT INTO {name} SELECT {columns} FROM r")
+    writer.commit()
+    writer.close()
+
+
+def test_opencode_gives_up_on_a_file_that_costs_more_than_its_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """OpenCode's own database takes a small part of what its size allows, with nothing besides. Without its indexes a
+    larger one is gone through once a session, and is given up; and so is one whose pages say the same rows for ever."""
+    from harnesslog.decoders import opencode
+
+    monkeypatch.setattr(opencode, "_BYTES", 0)
+    monkeypatch.setattr(opencode, "_STEPS", 0)
+    for index in (True, False):
+        db = tmp_path / f"{index}" / "opencode.db"
+        db.parent.mkdir()
+        _oc_sessions(db, 2000, index=index)
+        if index:
+            monkeypatch.setattr(opencode, "_STEPS_A_BYTE", 1)
+            monkeypatch.setattr(opencode, "_BYTES_A_BYTE", 2)
+            assert len(hl.assemble(hl.Bundle(OPENCODE, db)).conversations) == 2000
+            monkeypatch.undo()
+            monkeypatch.setattr(opencode, "_STEPS", 0)
+        else:
+            with pytest.raises(hl.AdapterParseError, match="more to read than a file of its size"):
+                hl.assemble(hl.Bundle(OPENCODE, db))
+    monkeypatch.undo()
+
+    # A page with rows of one session, and above it a page that names it 500 times
+    db = tmp_path / "opencode.db"
+    _oc_sessions(db, 20, index=False)
+    with sqlite3.connect(db) as writer:
+        writer.execute("UPDATE message SET session_id = 's1', data = printf('%.*c', 150, 'x')")
+        root = writer.execute("SELECT rootpage FROM sqlite_schema WHERE name = 'message'").fetchone()[0]
+    writer.close()
+    pages = bytearray(db.read_bytes())
+    size, count = int.from_bytes(pages[16:18]), int.from_bytes(pages[28:32])
+    page = pages[(root - 1) * size : root * size]
+    assert page[0] == 13  # all of its rows on one page
+    cells = b"".join((count + 1).to_bytes(4) + b"\x01" for _ in range(500))
+    start = size - len(cells)
+    above = b"\x05\0\0" + (500).to_bytes(2) + start.to_bytes(2) + b"\0" + (count + 1).to_bytes(4)
+    above += b"".join((start + 5 * n).to_bytes(2) for n in range(500))
+    pages[(root - 1) * size : root * size] = above + bytes(start - len(above)) + cells
+    pages[28:32] = (count + 1).to_bytes(4)
+    db.write_bytes(pages + page)
+    with pytest.raises(hl.AdapterParseError, match="more to read than a file of its size"):
+        hl.assemble(hl.Bundle(OPENCODE, db))
+
+
 def test_a_new_conversation_field_takes_no_positional_slot() -> None:
     """Callers construct ``Conversation`` positionally through ``prompts``; a field added later is keyword-only,
     and declared after the positional ones, so field order is signature order."""
