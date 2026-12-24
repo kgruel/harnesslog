@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import sys
 import tempfile
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,7 +21,7 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition,
 
 import harnesslog as hl
 import harnesslog.tree as T
-from harnesslog import edge
+from harnesslog import assembly, edge
 from harnesslog._lift import to_utc
 from harnesslog.decoders.claude_code import HARNESS as CLAUDE
 from harnesslog.records import Disposition as D
@@ -102,6 +104,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
     unplaced_res: dict[int, list[R.ToolResultRec]] = {}
     placed: set[int] = set()
     call_slot: dict[int, int] = {}
+    r_content: dict[int, list[T.ContentBlock]] = {}
     call_res: dict[int, R.ToolResultRec] = {}
     lineage: list[T.Lineage] = []
     own_id = next((r.external_id for r in seg if isinstance(r, R.Session)), DEFAULT_SESSION.external_id)
@@ -122,11 +125,23 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
             r_attrs.setdefault(slot, {}).update(r.attributes)
         mark(r, D.PATCH)
 
+    def place(call_id: str | None, cidx: int, slot: int) -> None:
+        """The marker a repeated call takes: the first that names its ``call_id`` after those of the calls here that bear it."""
+        ident = call_ranks[cidx][0]
+        if ident != call_id:
+            before = sum(call_ranks[c][0] == call_id for c in placed if call_slot[c] == slot)
+            naming = [i for i, b in enumerate(r_content[slot]) if b.block_type == "tool_use" and b.content["id"] == call_id]
+            for i in naming[before : before + 1]:
+                r_content[slot][i] = T.ContentBlock("tool_use", {**r_content[slot][i].content, "id": ident})
+        placed.add(cidx)
+        call_slot[cidx] = slot
+
     def open_resp(at: str | None, key: str | None, ext: str | None, model: str | None, provider: str | None,
-                  attrs: dict[str, str]) -> int:
+                  attrs: dict[str, str], content: list[T.ContentBlock]) -> int:
         nonlocal latest, r_since_p
         slot = len(resp_slots)
         resp_slots.append((p_count, key))
+        r_content[slot] = list(content)
         owner_ext[slot], r_attrs[slot] = ext, dict(attrs)
         r_model[slot] = (model or ctx_m, model is None and ctx_m is not None)
         r_provider[slot] = (provider or ctx_p, provider is None and ctx_p is not None)
@@ -142,8 +157,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
             apply_pending(slot, pr)
         if key is not None:
             for cr, cidx in wait_calls.pop(key, []):
-                placed.add(cidx)
-                call_slot[cidx] = slot
+                place(cr.call_id, cidx, slot)
                 mark(cr, D.EVENT)
                 for res in unplaced_res.pop(cidx, []):
                     mark(res, D.PATCH)
@@ -194,6 +208,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 if rec.provider is not None and (cur_p is None or was_inh):
                     r_provider[slot] = (rec.provider, False)
                 r_attrs[slot].update(rec.attributes)
+                r_content[slot].extend(rec.content)
                 if rec.usage is not None or rec.usage_details:
                     p = u_parts.setdefault(snap_slot[key], _UsageParts())
                     p.snapshot, p.snapshot_details = rec.usage, dict(rec.usage_details)
@@ -202,7 +217,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 mark(rec, D.MERGE)
             else:
                 mark(rec, D.EVENT)
-                slot = open_resp(rec.at, key, rec.external_id, rec.model, rec.provider, rec.attributes)
+                slot = open_resp(rec.at, key, rec.external_id, rec.model, rec.provider, rec.attributes, rec.content)
                 if rec.usage is not None or rec.usage_details:
                     p = u_parts.setdefault(snap_slot[key] if key else slot, _UsageParts())
                     p.snapshot, p.snapshot_details = rec.usage, dict(rec.usage_details)
@@ -235,9 +250,8 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                 pslot = latest
             else:
                 synth += 1
-                pslot = open_resp(rec.at, None, None, None, None, {})
-            placed.add(cidx)
-            call_slot[cidx] = pslot
+                pslot = open_resp(rec.at, None, None, None, None, {}, [])
+            place(rec.call_id, cidx, pslot)
             mark(rec, D.EVENT)
             for res in unplaced_res.pop(cidx, []):
                 mark(res, D.PATCH)
@@ -344,11 +358,7 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
                     assert tc.attributes["completed_at"] == exp_c
             else:
                 assert tc.result is None and tc.status == "pending"
-        tool_ids = [b.content["id"] for b in r.content if b.block_type == "tool_use" and isinstance(b.content, dict)]
-        call_ext_ids = {tc.external_id for tc in r.tool_calls if tc.external_id is not None}
-        for tc in r.tool_calls:
-            if tc.attributes.get(T.CALL_OCCURRENCE_ATTRIBUTE) and tc.external_id in tool_ids:
-                assert tc.external_id in call_ext_ids
+        assert r.content == r_content[slot]
 
     seqs = [e.sequence for e in [*conv.prompts, *resps, *(c for r in resps for c in r.tool_calls)]]
     assert all(s is not None for s in seqs) and len(seqs) == len(set(seqs))
@@ -381,6 +391,20 @@ def _check_segment(seg: list[R.Record], convs_it, disp: Counter, reasons: Counte
     assert conv.started_at == (f_start or earliest)
     assert conv.ended_at == (f_end or (latest if f_infer else None))
     return synth, 0
+
+
+def _check(asm: hl.Assembly, stream: list[R.Record]) -> None:
+    assert asm.ledger.records == len(stream) == asm.ledger.disposed
+    disp, reasons = Counter(), Counter()
+    convs_it = iter(asm.conversations)
+    synth = empty = 0
+    for seg in _split_segments(stream):
+        s, e = _check_segment(seg, convs_it, disp, reasons)
+        synth += s
+        empty += e
+    assert next(convs_it, None) is None
+    assert asm.ledger.dispositions == disp and asm.ledger.reasons == reasons
+    assert asm.ledger.synthesized == synth and asm.ledger.empty_conversations == empty
 
 
 def _model_bounds(times: list[str]) -> tuple[str, str]:
@@ -427,11 +451,11 @@ class AssemblerStateMachine(RuleBasedStateMachine):
     def prompt(self, at, text, ext_id, key) -> None:
         self._feed(R.PromptRec(at=at, content=[T.ContentBlock("text", {"text": text})], external_id=ext_id, key=key))
 
-    @rule(at=TIMES, text=st.sampled_from(["ok", "more"]), marker=st.sampled_from([None, "c1", "c2"]),
+    @rule(at=TIMES, text=st.sampled_from(["ok", "more"]), markers=st.lists(st.sampled_from(["c1", "c2", "c1:2"]), max_size=3),
           ext_id=st.sampled_from([None, "r1", "r2", "r3"]), key=KEYS, model=st.sampled_from([None, "m1", "m2"]),
           provider=st.sampled_from([None, "p1", "p2"]), usage=USAGES, details=DETAILS, attrs=ATTRS)
-    def response(self, at, text, marker, ext_id, key, model, provider, usage, details, attrs) -> None:
-        blocks = [T.ContentBlock("text", {"text": text})] + ([T.ContentBlock("tool_use", {"id": marker, "name": "T"})] if marker else [])
+    def response(self, at, text, markers, ext_id, key, model, provider, usage, details, attrs) -> None:
+        blocks = [T.ContentBlock("text", {"text": text})] + [T.ContentBlock("tool_use", {"id": marker, "name": "T"}) for marker in markers]
         self._feed(R.ResponseRec(at=at, content=blocks, external_id=ext_id, key=key, model=model, provider=provider,
                                  usage=usage, usage_details=details, attributes=attrs))
 
@@ -469,24 +493,77 @@ class AssemblerStateMachine(RuleBasedStateMachine):
         self._feed(rec)
 
     def teardown(self) -> None:
-        asm = self.asm.finish()
-        assert asm.ledger.records == len(self.stream) == asm.ledger.disposed
-        disp, reasons = Counter(), Counter()
-        convs_it = iter(asm.conversations)
-        synth = empty = 0
-        for seg in _split_segments(self.stream):
-            s, e = _check_segment(seg, convs_it, disp, reasons)
-            synth += s
-            empty += e
-        assert next(convs_it, None) is None
-        assert asm.ledger.dispositions == disp and asm.ledger.reasons == reasons
-        assert asm.ledger.synthesized == synth and asm.ledger.empty_conversations == empty
+        _check(self.asm.finish(), self.stream)
 
 
 TestAssemblerStateful = AssemblerStateMachine.TestCase
 TestAssemblerStateful.settings = settings(
     max_examples=70, stateful_step_count=18, deadline=None, suppress_health_check=[HealthCheck.too_slow]
 )
+
+
+_MARKERS = st.lists(st.sampled_from(["c1", "c1", "c1:2", "c1:3"]), max_size=4)
+
+
+@settings(max_examples=600, deadline=None)
+@given(stream=st.lists(st.one_of(
+    st.builds(lambda key, ids: R.ResponseRec(at=TS0, key=key, content=[T.ContentBlock("tool_use", {"id": i}) for i in ids]),
+              st.sampled_from([None, "k1", "k1"]), _MARKERS),
+    st.builds(lambda call_id, key: R.ToolCallRec(at=TS0, name="T", input={}, call_id=call_id, parent_key=key),
+              st.sampled_from(["c1", "c1", "c1", "c1:2", "c1:3"]), st.sampled_from([None, "k1", "k1"])),
+    st.builds(R.ToolResultRec, at=st.just(TS0), call_id=st.sampled_from(["c1", "c1:2"]), result=st.just({}), final=st.booleans()),
+), min_size=2, max_size=16))
+def test_repeated_calls_take_the_identities_and_the_markers_that_reading_all_before_them_gives(stream: list[R.Record]) -> None:
+    """A call id may name another call's identity (``c1:2``), and content may come after the calls it marks."""
+    a = hl.Assembler(H, default_session=DEFAULT_SESSION)
+    for rec in stream:
+        a.feed(rec)
+    _check(a.finish(), stream)
+
+
+class _Id(str):
+    """An id that runs a line each time it is compared."""
+
+    __hash__ = str.__hash__
+
+    def __eq__(self, other: object) -> bool:
+        return str.__eq__(self, other)
+
+
+def _marker(call_id: str) -> T.ContentBlock:
+    return T.ContentBlock("tool_use", {"id": call_id})
+
+
+@pytest.mark.parametrize("stream", [
+    lambda n: [R.ToolCallRec(at=TS0, name="T", input={}, call_id="c", parent_key=None) for _ in range(n)],
+    lambda n: [rec for _ in range(n) for rec in (R.ResponseRec(at=TS0, key="k", content=[_marker("c")]),
+                                                 R.ToolCallRec(at=TS0, name="T", input={}, call_id="c", parent_key="k"))],
+    lambda n: [R.ResponseRec(at=TS0, content=[_marker("c")] * n),
+               *(R.ToolCallRec(at=TS0, name="T", input={}, call_id="c", parent_key=None) for _ in range(n))],
+    lambda n: [R.ToolCallRec(at=TS0, name="T", input={}, call_id="c" if i % 2 else f"c:{i}", parent_key=None) for i in range(n)],
+    lambda n: [R.ResponseRec(at=TS0, key="k", external_id=_Id(f"r{i}")) for i in range(n)],
+], ids=["calls", "marker and call", "all markers first", "ids that name others", "chunks of a message"])
+def test_a_repeat_costs_what_the_first_cost(stream: Callable[[int], list[R.Record]]) -> None:
+    """Twice the repeats run twice the lines, not four times: a log with a hundred thousand is read in seconds."""
+    def lines_run(n: int) -> int:
+        a, ran = hl.Assembler(H, default_session=DEFAULT_SESSION), 0
+
+        def trace(frame: Any, event: str, _arg: object) -> Any:
+            nonlocal ran
+            ran += event == "line"
+            return trace if frame.f_code.co_filename in (assembly.__file__, __file__) else None
+
+        before = sys.gettrace()
+        sys.settrace(trace)
+        try:
+            for rec in stream(n):
+                a.feed(rec)
+            a.finish()
+        finally:
+            sys.settrace(before)
+        return ran
+
+    assert lines_run(400) < 2.2 * lines_run(200)
 
 
 @given(st.sampled_from(["no_session", "no_timestamp", "dup_model", "non_record"]))

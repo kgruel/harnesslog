@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A log that repeats one call id, or gives one message in very many chunks, is
+  decoded in a time that grows with its length and not with its square: 100,000
+  repeats take seconds, where they took many minutes. What comes out is the same,
+  the ids of repeated calls included, so `Harness.version` stays.
+
 ## [0.3.0] - 2026-12-24
 
 - `Harness.version` is 3 for Claude Code, Codex CLI and Pi, whose decoded

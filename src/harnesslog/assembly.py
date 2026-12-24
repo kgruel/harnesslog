@@ -88,8 +88,8 @@ Placement rules, which are the decisions the adapters each used to make alone:
 from __future__ import annotations
 
 import json
-from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections import Counter, deque
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -255,6 +255,36 @@ class _Usage:
         self.written = set(keys)
 
 
+class _Markers:
+    """The ``tool_use`` markers of a response, by the call id each names, in the order of its content.
+
+    A log can repeat one call id a hundred thousand times, so no repeat may
+    read them all again: content is only ever added at the end, and is read
+    once, on from where the last look stopped.
+    """
+
+    def __init__(self) -> None:
+        self._read = 0
+        self._at: dict[Any, deque[int]] = {}
+
+    def relabel(self, content: list[ContentBlock], call_id: str, rank: int, identity: str) -> None:
+        """Name ``identity`` in the marker that ``rank`` others before it name ``call_id``, if there is one."""
+        for i in range(self._read, len(content)):
+            block = content[i]
+            if block.block_type == "tool_use" and isinstance(block.content, dict):
+                named = block.content.get("id")
+                if isinstance(named, Hashable) and named == named:  # a list and NaN are no call's id
+                    self._at.setdefault(named, deque()).append(i)
+        self._read = len(content)
+        found = self._at.get(call_id)
+        if found is None or rank >= len(found):
+            return
+        at = found[rank]
+        del found[rank]
+        content[at] = ContentBlock(content[at].block_type, {**content[at].content, "id": identity})
+        self._at[identity] = deque(sorted((at, *self._at.get(identity, ()))))
+
+
 @dataclass
 class _ResponseState:
     """A response under construction.
@@ -266,7 +296,8 @@ class _ResponseState:
     response: Response
     usage: _Usage = field(default_factory=_Usage)
     from_context: set[str] = field(default_factory=set)
-    merged_ids: list[str] = field(default_factory=list)
+    merged_ids: dict[str, None] = field(default_factory=dict)
+    markers: _Markers = field(default_factory=_Markers)
 
     def replace_snapshot(self, rec: ResponseRec) -> None:
         if rec.usage is not None or rec.usage_details:
@@ -336,14 +367,17 @@ class _Build:
         self.responses_by_key: dict[str, _ResponseState] = {}
         self.key_turn: dict[str, int] = {}
         self.snapshot_owner: dict[str, _ResponseState] = {}
+        self.merged: list[_ResponseState] = []
         self.latest_response: _ResponseState | None = None
         self.response_since_prompt = False
         self.seq = 0
         self.ordinal = 0
-        self.call_ids: set[str] = set()
+        # Each call's identity, and the response it is placed under.
+        self.call_ids: dict[str, Response | None] = {}
+        self.ranks: dict[str, int] = {}  # the last rank given for a call id that came more than once
 
-        self.unresulted: dict[str, list[_CallState]] = {}
-        self.early_results: dict[str, list[ToolResultRec]] = {}
+        self.unresulted: dict[str, deque[_CallState]] = {}
+        self.early_results: dict[str, deque[ToolResultRec]] = {}
         self.waiting: list[_Pending] = []
         self.waiting_for_key: dict[str, list[_Pending]] = {}
         self.calls_for_key: dict[str, list[_CallState]] = {}
@@ -368,11 +402,13 @@ class _Build:
 
     def call_identity(self, call_id: str) -> tuple[str, int]:
         """The event identity of a call and its rank: the ``call_id``, suffixed from the second occurrence on."""
-        rank, identity = 1, call_id
-        while identity in self.call_ids:
+        rank, identity = self.ranks.get(call_id, 1), call_id
+        while identity in self.call_ids:  # as another call may bear it by its own id, ``x:2``
             rank += 1
             identity = f"{call_id}:{rank}"
-        self.call_ids.add(identity)
+        if rank > 1:
+            self.ranks[call_id] = rank
+        self.call_ids[identity] = None
         return identity, rank
 
     def note_time(self, at: str | None) -> None:
@@ -435,6 +471,8 @@ class Assembler:
         for results in build.early_results.values():
             for res in results:
                 self.ledger.record(res, Disposition.ORPHAN, "tool result with no call")
+        for state in build.merged:
+            state.response.attributes[MERGED_EXTERNAL_IDS_ATTRIBUTE] = json.dumps(list(state.merged_ids))
         default = self.default_session
         external_id = build.external_id or (default.external_id if default else None)
         lineage = self._place_lineage(build.lineage, external_id)
@@ -566,7 +604,7 @@ class Assembler:
             self.ledger.record(pending.rec, Disposition.PATCH)
         if key is not None:
             for call in build.calls_for_key.pop(key, []):
-                self._place_call(call, response)
+                self._place_call(build, call, state)
 
     def _on_response(self, rec: ResponseRec) -> None:
         build = self._current()
@@ -576,9 +614,10 @@ class Assembler:
             response = existing.response
             response.content.extend(rec.content)
             if rec.external_id not in (None, response.external_id):
-                if rec.external_id not in existing.merged_ids:
-                    existing.merged_ids.append(rec.external_id)
-                response.attributes[MERGED_EXTERNAL_IDS_ATTRIBUTE] = json.dumps(existing.merged_ids)
+                if not existing.merged_ids:
+                    build.merged.append(existing)
+                    response.attributes[MERGED_EXTERNAL_IDS_ATTRIBUTE] = ""  # stated once all are known
+                existing.merged_ids[rec.external_id] = None
             if rec.model is not None and (response.model is None or "model" in existing.from_context):
                 response.model = rec.model
                 existing.from_context.discard("model")
@@ -624,17 +663,17 @@ class Assembler:
                 call.attributes[CALL_OCCURRENCE_ATTRIBUTE] = str(rank)
         build.note_time(rec.at)
         if rec.call_id is not None:
-            early = build.early_results.get(rec.call_id, [])
+            early = build.early_results.get(rec.call_id)
             completed = False
             while early and not completed:
-                res = early.pop(0)
+                res = early.popleft()
                 _apply_result(call, res)
                 state.held_results.append(res)
                 completed = res.final
             if not early:
                 build.early_results.pop(rec.call_id, None)
             if not completed:
-                build.unresulted.setdefault(rec.call_id, []).append(state)
+                build.unresulted.setdefault(rec.call_id, deque()).append(state)
 
         if rec.parent_key is not None:
             keyed = build.responses_by_key.get(rec.parent_key)
@@ -642,22 +681,35 @@ class Assembler:
                 call.sequence = build.next_ordinal()
                 build.calls_for_key.setdefault(rec.parent_key, []).append(state)
                 return
-            parent = keyed.response
+            parent = keyed
         elif build.response_since_prompt and build.latest_response is not None:
-            parent = build.latest_response.response
+            parent = build.latest_response
         else:
-            parent = Response(
-                timestamp=rec.at or "", model=build.model, provider=build.provider, sequence=build.next_ordinal()
+            parent = _ResponseState(
+                Response(
+                    timestamp=rec.at or "", model=build.model, provider=build.provider, sequence=build.next_ordinal()
+                )
             )
-            self._attach_response(build, _ResponseState(parent), rec.at, None, None)
+            self._attach_response(build, parent, rec.at, None, None)
         call.sequence = build.next_ordinal()
-        self._place_call(state, parent)
+        self._place_call(build, state, parent)
 
-    def _place_call(self, state: _CallState, parent: Response) -> None:
-        rec, call = state.rec, state.call
-        if rec.call_id is not None and call.external_id not in (None, rec.call_id):
-            _relabel_marker(parent, rec.call_id, call.external_id)
-        parent.tool_calls.append(call)
+    def _place_call(self, build: _Build, state: _CallState, parent: _ResponseState) -> None:
+        """Put a call under its response, and give a repeated call's ``tool_use`` marker the call's identity.
+
+        The markers still naming a ``call_id`` stand, in order, for the call
+        here that bears that id itself and then for this one (a relabelled call
+        took its marker with it), so the marker after that is this call's. A
+        marker that has not arrived yet is left alone: the call then follows
+        the content, as any call without a marker does.
+        """
+        rec, call, response = state.rec, state.call, parent.response
+        if call.external_id is not None and rec.call_id is not None:
+            if call.external_id != rec.call_id:
+                rank = 1 if build.call_ids[rec.call_id] is response else 0
+                parent.markers.relabel(response.content, rec.call_id, rank, call.external_id)
+            build.call_ids[call.external_id] = response
+        response.tool_calls.append(call)
         state.placed = True
         self.ledger.record(rec, Disposition.EVENT)
         for res in state.held_results:
@@ -668,12 +720,12 @@ class Assembler:
         build.note_time(rec.at)
         calls = build.unresulted.get(rec.call_id)
         if not calls:
-            build.early_results.setdefault(rec.call_id, []).append(rec)
+            build.early_results.setdefault(rec.call_id, deque()).append(rec)
             return
         state = calls[0]
         _apply_result(state.call, rec)
         if rec.final:
-            calls.pop(0)
+            calls.popleft()
             if not calls:
                 del build.unresulted[rec.call_id]
         if state.placed:
@@ -746,23 +798,6 @@ class Assembler:
         Ignored: _on_ignored,
         Unknown: _on_unknown,
     }
-
-
-def _relabel_marker(parent: Response, call_id: str, identity: str) -> None:
-    """Give a repeated call's ``tool_use`` marker the call's occurrence identity.
-
-    The response's markers still naming ``call_id`` stand, in order, for its
-    calls that still bear that id and then for this one (a relabelled call took
-    its marker with it), so the marker after those is this call's. A marker that
-    has not arrived yet is left alone: the call then follows the content, as any
-    call without a marker does.
-    """
-    rank = sum(1 for c in parent.tool_calls if c.external_id == call_id)
-    markers = [i for i, b in enumerate(parent.content)
-               if b.block_type == "tool_use" and isinstance(b.content, dict) and b.content.get("id") == call_id]
-    if rank < len(markers):
-        block = parent.content[markers[rank]]
-        parent.content[markers[rank]] = ContentBlock(block.block_type, {**block.content, "id": identity})
 
 
 def _apply_result(call: ToolCall, rec: ToolResultRec) -> None:
