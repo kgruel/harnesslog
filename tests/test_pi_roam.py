@@ -277,6 +277,49 @@ def test_a_call_the_harness_gave_up_on_ends_in_an_error(status, whose):
     assert [status for status, _ in ended.values()] == ["pending"]
 
 
+_error = st.none() | st.sampled_from(["no such file", "Tool read was aborted"])
+
+
+@_SETTINGS
+@given(st.lists(st.tuples(
+    st.sampled_from([None, "completed", "failed", "aborted", "faulted"]),  # how its task ended, if it ever began
+    st.sampled_from([None, "ok", "error", "cancelled", "acme"]),  # how the script lists it, if it does
+    _error), min_size=1, max_size=4))
+def test_a_call_a_script_made_ends_as_the_script_says_or_else_as_its_task_does(made):
+    """A call that failed is told of twice: by its task, and with more of why by the script that lists it."""
+    with _session("turns") as (path, conn):
+        entry, conversation, raw = conn.execute(
+            f"SELECT id, conversation_id, record FROM {_table('entries')} WHERE record ->> '$.model[0].toolName' = 'codemode'").fetchone()
+        result = json.loads(raw)
+        message = result["model"][0]
+        listed = [{"id": n, "name": "read", "status": status, **({"error": error} if error else {})}
+                  for n, (_, status, error) in enumerate(made) if status]
+        message["details"] = {"calls": listed}
+        script = message["toolCallId"]
+        conn.execute(f"DELETE FROM {_table('tasks')} WHERE record ->> '$.input.parentCallId' = ?", (script,))
+        conn.execute(f"UPDATE {_table('entries')} SET record = ?, id = 2000 WHERE id = ?", (json.dumps(result), entry))
+        for n, (ended, _, _) in enumerate(made):
+            call = {"kind": "nested", "parent": 0, "parentCallId": script, "call": {"id": f"{script}/c{n}", "name": "read", "arguments": {}}}
+            error = {"error": {"message": "Tool read threw"}} if ended != "completed" else {}
+            task = {"kind": "pi.tool", "input": call, "startedAt": 1796637600000, "state": {"outcome": {"status": ended, **error}}}
+            if ended:
+                conn.execute(f"INSERT INTO {_table('tasks')} VALUES (?, ?, 'pi.tool', 'terminal', 0, 0, ?, 1, 2)",
+                             (1000 + n, conversation, json.dumps(task)))
+        assembly = _accounted(path, conn)
+    calls = {call.external_id: (call.status, call.result) for c in assembly.conversations for p in c.prompts for r in p.responses
+             for call in r.tool_calls if call.attributes.get("parent_tool_call_id") == script}
+    said = {}
+    for n, (ended, status, error) in enumerate(made):
+        own = {} if ended == "completed" else {"error": "Tool read threw"}
+        if ended and status in ("ok", "error", "cancelled"):
+            said[f"{script}/c{n}"] = ("success" if status == "ok" else "error", {"error": error} if error else own)
+        elif ended:
+            said[f"{script}/c{n}"] = ("pending", None) if ended == "completed" else ("error", own)
+    assert calls == said
+    strange = sum(status == "acme" or (status in ("ok", "error") and not ended) for ended, status, _ in made)
+    assert _unknown(assembly) == ({"toolResult:codemode-call": strange} if strange else {})
+
+
 _folder = st.one_of(
     st.builds(lambda parts: "/" + "/".join(parts), st.lists(st.sampled_from(["a", "b.c", "Kyle Home", "x, in y", ".hidden", "é"]), max_size=4)),
     st.sampled_from(["C:\\work\\beds", "C:/work", "\\\\shed\\share"]),

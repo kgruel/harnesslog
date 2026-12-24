@@ -25,7 +25,8 @@ that it is gone, and it is not decoded.
 
 Not in a journal, but counted in each of its ``captured`` lines by ``left_out``:
 the store's own tables, and the documents that change with every step and say
-nothing the entries do not (:data:`LEFT_OUT`).
+nothing the entries do not (:data:`LEFT_OUT`). A tool's output, which is most of
+a session's bytes, is in the entry of its result and in no task.
 
 What the session's database does not hold: the session's name, the name of the
 project it is in, who takes part, and which conversation is the main one now.
@@ -42,6 +43,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -341,8 +343,10 @@ class PiRoamDecoder:
     `workspace_path` is the folder on that machine, as the first request said
     it, and the attribute `machine` is the name people gave the machine.
 
-    A nested call's result is not kept by Pi Roam, only how it ended. One whose
-    script was cut off before it could list it stays `pending`.
+    A nested call's result is not kept by Pi Roam, only how it ended: its task
+    says whether the harness could go on with it, and the script's result lists
+    each with its error. One that ran, but whose script was cut off before it
+    could list it, stays `pending`. One that is listed and has no task never began.
     """
 
     def __init__(self, bundle: Bundle):
@@ -355,7 +359,7 @@ class PiRoamDecoder:
         self._conversation = conversation
         self._place_stated = self._dated = False
         self._issued: dict[int, str | None] = {}
-        self._nested: dict[str, str | None] = {}
+        self._nested: dict[str, ToolResultRec] = {}
 
     def decode(self, unit: dict) -> list[Record]:
         table = unit["table"]
@@ -478,13 +482,15 @@ class PiRoamDecoder:
         calls = _dict(message.get("details")).get("calls") if message.get("toolName") == "codemode" else None
         for call in calls if isinstance(calls, list) else []:
             nested = f"{call_id}/c{_dict(call).get('id')}"
-            how = _CALL_STATUS.get(str(_dict(call).get("status")))
-            if nested not in self._nested or how is None:
+            how = str(_dict(call).get("status"))
+            if nested not in self._nested and how == "cancelled":  # the script ended before the call began
+                out.append(Ignored(reason="toolResult:codemode-call:not-begun"))
+            elif nested not in self._nested or how not in _CALL_STATUS:
                 out.append(Unknown(reason="toolResult:codemode-call"))
-                continue
-            error = call.get("error")
-            out.append(ToolResultRec(at=self._nested.pop(nested), call_id=nested, status=how,
-                                     result={"error": error} if error else {}))
+            else:
+                ended, error = self._nested.pop(nested), call.get("error")
+                result = {"error": error} if error else ended.result
+                out.append(replace(ended, status=_CALL_STATUS[how], result=result, final=True))
         return out
 
     def _task(self, number: int, record: dict) -> list[Record]:
@@ -514,10 +520,12 @@ class PiRoamDecoder:
             at=_iso(record.get("startedAt")), name=name, input=parse_json_args(call.get("arguments")), call_id=call_id,
             parent_key=response, attributes={"parent_tool_call_id": str(given.get("parentCallId"))},
         )]
-        if outcome and outcome.get("status") != "completed":
-            return [*out, _unfinished(call_id, outcome, ended)]
-        self._nested[call_id] = ended
-        return out
+        if not outcome or outcome.get("status") == "completed":
+            self._nested[call_id] = ToolResultRec(at=ended, call_id=call_id, result={})
+            return out
+        # Said now, for a script that is cut off lists nothing. One that is not says more of why.
+        self._nested[call_id] = result = replace(_unfinished(call_id, outcome, ended), final=False)
+        return [*out, result]
 
     def _spent(self, unit: dict, record: dict | None) -> list[Record]:
         totals = _totals(record) if unit.get("whole") is True else None
