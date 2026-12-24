@@ -563,6 +563,35 @@ def test_a_conversation_erased_from_a_journal_is_gone_and_stays_away(case):
         assert [p.content[0].content["text"] for p in again.prompts] == ["Said later."] and again.preamble == []
 
 
+_soup = st.sampled_from([
+    b'{"row":"entries/7","conversation":"\\x","record":{}}', b'{"row":"entries/7","conversation":1}', b'{"row":"entries/7","conversation":true,"record":1}',
+    b'{"row":"conversations/1","conversation":null,"record":{"owner":{"conversationId":1}}}', b'{"row":"\xff/1","conversation":null}',
+    b'{"row":"conversations/99999999999999999999","conversation":null,"record":{}}', b'{"captured":[["entries/7","0"],["entries/7",null],[]]}',
+    b'{"captured":3}', b'{"row":"entries/007","conversation":1,"record":' + b"[" * 5000 + b"}", b"null", b"", b'{"row":"documents/1.1","conversation":1,"kind":[]}',
+    b'{"row":"entries/7","conversation":1,"record":{"kind":"pi.system"},"row":"tasks/1","conversation":37}',
+])
+
+
+@_SETTINGS
+@given(st.data(), st.sampled_from(CASES))
+def test_a_journal_from_a_stranger_is_read_whatever_is_in_it(data, case):
+    """A store takes journals from other machines, so no line of one may keep the others from being read."""
+    with _session(case) as (path, _):
+        lines = pi_roam.journal(path).splitlines()
+    for at in data.draw(st.lists(st.integers(0, len(lines) - 1), min_size=1, max_size=6, unique=True)):
+        if data.draw(st.booleans()):
+            lines[at] = data.draw(_soup | st.sampled_from(lines))
+        else:
+            line = json.loads(lines[at])
+            changed = _put(line, data.draw(st.sampled_from(list(_paths(line)))), data.draw(_json | st.sampled_from(["entries/1", 1, 37])))
+            lines[at] = json.dumps(changed, separators=(",", ":")).encode()
+    bundle = hl.Bundle.of(PI_ROAM, path, b"".join(line + b"\n" for line in lines))
+    assembly = hl.assemble(bundle)
+    assert sum(assembly.ledger.lines.values()) == len(lines)
+    owned = [n for lines in hl.conversation_lines(bundle).values() for n in lines]
+    assert len(set(owned)) == len(owned)
+
+
 def test_a_journal_has_each_record_as_it_was_written_and_says_what_it_leaves_out():
     with _session("turns") as (path, conn):
         data = pi_roam.journal(path)

@@ -111,8 +111,7 @@ def said_again(journal: Iterable[Line], copy: Iterable[Line]) -> list[int]:
 
 def conversation_of(line: bytes) -> int | str | None:
     """The conversation a row's line names."""
-    match = _ROW.match(line)
-    return json.loads(match[2]) if match else None
+    return _head(line)[1]
 
 
 def _stated(lines: Iterable[Line]) -> dict[str, tuple[int, str]]:
@@ -136,11 +135,16 @@ def _stated(lines: Iterable[Line]) -> dict[str, tuple[int, str]]:
 
 
 def _name(line: bytes) -> str | None:
+    return _head(line)[0]
+
+
+def _head(line: bytes) -> tuple[str | None, int | str | None]:
+    """The row and the conversation a line names, both None when it states no row."""
     match = _ROW.match(line)
     try:
-        return json.loads(match[1]) if match else None
+        return (json.loads(match[1]), json.loads(match[2])) if match else (None, None)
     except ValueError:  # an escape or a byte that JSON does not have
-        return None
+        return None, None
 
 
 def _captured(line: bytes) -> list[tuple[str, str | None]] | None:
