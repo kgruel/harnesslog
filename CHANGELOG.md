@@ -69,6 +69,9 @@
   `system/scheduled_task_fire`. Codex CLI: `response_item/additional_tools` and
   `response_item/configuration_update`. A started call whose `tool_use` block
   the log never got is counted as `call-started:no-tool_use` (ROADMAP LATER-8).
+- `git_address(text)` gives the address of a git remote without its credentials,
+  or `None` when they cannot be told apart from the rest. It is the rule
+  `git_remote` goes by, for a caller that asks git itself.
 - `harnesslog.tree.GIT_REMOTE_ATTRIBUTE`, the `"git_remote"` conversation
   attribute Codex CLI sets.
 

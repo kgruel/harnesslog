@@ -1,7 +1,8 @@
 """A credential pattern, for consumers that redact what they keep.
 
-The library never decides when to redact; it supplies the pattern, with its
-bytes twin for consumers that redact raw lines before decoding them. To redact:
+The library does not redact what it decodes; it supplies the pattern, with its
+bytes twin for consumers that redact raw lines before decoding them. Only
+:func:`~harnesslog.git_address` applies it, to refuse an address. To redact:
 ``CREDENTIAL.subn("[redacted]", text)``.
 """
 

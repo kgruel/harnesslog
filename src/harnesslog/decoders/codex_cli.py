@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path, PurePath
 
-from harnesslog import _git
+from harnesslog._git import git_address
 from harnesslog._lift import discover_files, hide_from_text_search, json_integer, parse_block, parse_json_args
 from harnesslog.assembly import read_jsonl
 from harnesslog.harness import Bundle, Harness, SessionKey
@@ -321,7 +321,7 @@ class CodexDecoder:
         git = payload.get("git")
         git = git if isinstance(git, dict) else {}
         branch, remote = git.get("branch"), git.get("repository_url")
-        address = _git.address(remote) if isinstance(remote, str) else None
+        address = git_address(remote) if isinstance(remote, str) else None
         out: list[Record] = [
             Meta(
                 at=at,

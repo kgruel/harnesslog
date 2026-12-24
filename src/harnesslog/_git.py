@@ -12,8 +12,8 @@ _SSH = frozenset({"ssh", "git+ssh", "ssh+git"})
 _LONGEST = 2048
 
 
-def address(text: str) -> str | None:
-    """``text`` without its credentials, or None when they cannot be told apart from the rest.
+def git_address(text: str) -> str | None:
+    """The address of a git remote without its credentials, or None when they cannot be told apart from the rest.
 
     What stands before the host is taken out, but for the ``git`` of ssh, which
     everybody uses. An ``http`` address loses its query and fragment, which can

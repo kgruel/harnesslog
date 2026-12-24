@@ -386,7 +386,8 @@ discovery, and async I/O.
 The library never decides when to redact, with one exception. The `git_remote`
 attribute is an address made to be shown, so a name, password or query in it is
 left out, and an address that cannot be cleared that way is not given. The raw
-line still holds what the log says. The library exports `CREDENTIAL` and
+line still holds what the log says. `git_address` is that rule, for a caller that
+asks git itself. The library exports `CREDENTIAL` and
 `CREDENTIAL_BYTES`, compiled patterns for eight token prefixes. Redacting before
 capture changes byte offsets, so addresses name the redacted bytes. A wider
 policy belongs to the application (NON-5).

@@ -14,7 +14,7 @@ from conftest import BY_NAME
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from harnesslog import Bundle, _git, assemble
+from harnesslog import Bundle, assemble, git_address
 from harnesslog.assembly import Assembly
 from harnesslog.records import Disposition
 from harnesslog.tree import GIT_REMOTE_ATTRIBUTE, Conversation
@@ -317,7 +317,7 @@ _CLEAN_ADDRESSES = [
 
 @pytest.mark.parametrize("address", _CLEAN_ADDRESSES)
 def test_an_address_without_credentials_is_kept_as_it_is(address):
-    assert _git.address(address) == address
+    assert git_address(address) == address
 
 
 @pytest.mark.parametrize(("address", "shown"), [
@@ -338,7 +338,7 @@ def test_an_address_without_credentials_is_kept_as_it_is(address):
     ("a@" * 5000, None),
 ])
 def test_an_address_loses_its_credentials_or_is_not_given(address, shown):
-    assert _git.address(address) == shown
+    assert git_address(address) == shown
 
 
 @settings(max_examples=600, deadline=None)
@@ -349,9 +349,9 @@ def test_an_address_loses_its_credentials_or_is_not_given(address, shown):
     st.sampled_from(["/team/repo.git", ":team/repo.git", ":22/repo", "/repo?x=1", ""]),
 )
 def test_no_part_of_a_password_is_left(scheme, user, middle, rest):
-    shown = _git.address(f"{scheme}{user}:LEFT{middle}RIGHT@git.example{rest}")
+    shown = git_address(f"{scheme}{user}:LEFT{middle}RIGHT@git.example{rest}")
     assert shown is None or not any(part in shown for part in ("LEFT", "RIGHT", "USER"))
-    assert shown is None or _git.address(shown) == shown
+    assert shown is None or git_address(shown) == shown
 
 
 _GIT = st.sampled_from([

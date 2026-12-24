@@ -18,7 +18,7 @@ raises `ValueError`. Reading a primary file raises `OSError`.
 | Decode and assemble | `records`, `decode`, `decode_units`, `assemble`, `Assembler`, `Assembly`, `Ledger` |
 | Cache | `cache_key`, `inputs`, `IR_VERSION`, `zone`, `parse_zone` |
 | Errors | `DecodeError`, `AdapterParseError`, `AssemblyError`, `NotCacheable` |
-| Redaction | `CREDENTIAL`, `CREDENTIAL_BYTES` |
+| Redaction | `CREDENTIAL`, `CREDENTIAL_BYTES`, `git_address` |
 
 `harnesslog.__version__` is `"0.3.0"`. It is not in `__all__`.
 
@@ -262,11 +262,21 @@ Raises `NotCacheable` for a `lines=False` harness, and `ValueError` for a local-
 
 ### `CREDENTIAL`
 
-`re.Pattern[str]`: `glpat-`, `ghp_`, `gho_`, `github_pat_`, `xoxb-`, `xoxp-`, `AKIA`, `sk-ant-` followed by 12 or more of `[A-Za-z0-9_-]`. The library never applies it.
+`re.Pattern[str]`: `glpat-`, `ghp_`, `gho_`, `github_pat_`, `xoxb-`, `xoxp-`, `AKIA`, `sk-ant-` followed by 12 or more of `[A-Za-z0-9_-]`. The library applies it only in `git_address`, to refuse an address.
 
 ### `CREDENTIAL_BYTES`
 
 `re.Pattern[bytes]`: the same pattern for raw lines.
+
+### `git_address`
+
+`git_address(text: str) -> str | None`. The address of a git remote, as `git remote get-url` prints it or a log states it, without its credentials. Runs no git and raises nothing for a `str`.
+
+- Everything before the host is left out, except the user `git` of ssh. So are the query and fragment of an `http` address, and white space around it. The rest is kept as written.
+- A path on the machine is given as it is.
+- `None` for an address that cannot be cleared for certain: an `@` after the host, a token `CREDENTIAL` knows, a shape it does not know (a remote helper such as `ext::`), or more than 2,048 characters. Treat `None` as "do not store it", not as "there is no remote".
+
+A secret in the path that looks like a folder's name is not seen. The result names the repository and may not be enough to fetch it.
 
 ## Module `harnesslog.records`
 
@@ -424,7 +434,7 @@ Property: `len(prompts)`, plus 1 when there is a preamble.
 
 `"git_remote"`: a conversation attribute, the address of the repository the session ran in, from the harness's own record. Codex CLI sets it.
 
-It is given without credentials. Everything before the host is left out, except the user `git` of ssh, and so are the query and fragment of an `http` address. An address that cannot be cleared for certain is not given, and is counted as `Ignored` (`session_meta/git:unsafe-address`). So it names the repository and may not be enough to fetch it. A secret in the path that looks like a folder's name is not seen, and the raw line keeps what the log says.
+It is given as [`git_address`](#git_address) clears it of credentials. An address that cannot be cleared for certain is not given, and is counted as `Ignored` (`session_meta/git:unsafe-address`). The raw line keeps what the log says.
 
 ### `harnesslog.tree.BACKGROUND_TASK_ID_ATTRIBUTE`
 

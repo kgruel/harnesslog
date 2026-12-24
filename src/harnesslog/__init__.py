@@ -5,6 +5,7 @@ and a ledger that accounts for every line (:func:`assemble`). The edge
 (:mod:`harnesslog.edge`) is the only code that reads files.
 """
 
+from harnesslog._git import git_address
 from harnesslog._journal import said_again
 from harnesslog._lift import AdapterParseError, DecodeError
 from harnesslog.assembly import (
@@ -52,6 +53,7 @@ __all__ = [
     "decode",
     "decode_units",
     "discover",
+    "git_address",
     "inputs",
     "open_file",
     "parse_zone",
