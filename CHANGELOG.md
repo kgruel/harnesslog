@@ -14,6 +14,17 @@
   Both raised a `UnicodeDecodeError`.
 - Codex CLI: `shell` and `container.exec`, the names of the shell tool in early
   logs, are `shell.execute` in `tool_aliases`.
+- Pi's logs are claimed in any folder, and not only under `.pi/agent/sessions`: a
+  file that is named as Pi names them and begins with a session's header. For
+  this, `claims` reads the first line of a file with such a name. `discover` with
+  the folder a person keeps them in found none before.
+- Codex CLI claims a `rollout-<time>-<uuid>.jsonl` in any folder, so also in
+  `archived_sessions`, and not only under `sessions`.
+- Claude Code leaves to Codex CLI and to Pi what they claim. It claimed a rollout
+  too, unless it was under `.codex/sessions`, and stands first in `HARNESSES`, so
+  whoever asked in that order read it as Claude Code's.
+- VS Code claims the files that are in a `chatSessions` folder, as `discover`
+  does, and not those of any folder further down.
 
 ## [0.3.0] - 2026-12-24
 

@@ -68,6 +68,11 @@ EDGE: dict[str, str] = {
     ], "discovery walks the roots"),
     "decoders.opencode.can_handle": "reads the schema of a database not named opencode.db",
     **dict.fromkeys([
+        "decoders.pi_agent._begins_with_header",
+        "decoders.pi_agent.can_handle",
+        "decoders.claude_code.can_handle",
+    ], "reads the first line of a file named as pi names its logs, outside pi's own folder"),
+    **dict.fromkeys([
         "_lift.open_external_db",
         "decoders.antigravity_cli.facts",
         "decoders.antigravity_cli._resolve_model",
@@ -112,8 +117,9 @@ def impure_calls(tree: ast.AST) -> dict[str, list[str]]:
 def _walk(tree: ast.AST) -> tuple[dict[str, list[str]], dict[str, set[tuple[str, str]]], set[str]]:
     """Direct I/O calls per scope, the library calls each scope makes, and the scopes defined.
 
-    A library call is a bare name (``discover_files(...)``) or a method of the
-    same class (``self._start()``); calls on other objects (``d.get``) are not
+    A library call is a bare name (``discover_files(...)``), a method of the
+    same class (``self._start()``) or a function of a module that is named
+    (``pi_agent.can_handle(...)``); calls on other objects (``d.get``) are not
     followed, so a common method name never spreads impurity it does not carry.
     """
     io_modules = {
@@ -151,8 +157,9 @@ def _walk(tree: ast.AST) -> tuple[dict[str, list[str]], dict[str, set[tuple[str,
                 func = child.func
                 if isinstance(func, ast.Name):
                     calls.setdefault(scope, set()).add(("name", func.id))
-                elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "self":
-                    calls.setdefault(scope, set()).add(("self", func.attr))
+                elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+                    kind = "self" if func.value.id == "self" else f"{func.value.id}."
+                    calls.setdefault(scope, set()).add((kind, func.attr))
             visit(child, scope)
 
     visit(tree, "<module>")
@@ -208,6 +215,8 @@ def _scan() -> dict[str, list[str]]:
                     target = f"{scope.split('.')[0]}.{name}"
                     if target in defined:
                         targets.add(f"{module}.{target}")
+                elif kind != "name":
+                    targets.update(full for full in top_level.get(name, ()) if full.endswith(f".{kind}{name}"))
                 elif name in defined:
                     targets.add(f"{module}.{name}")
                 elif len(top_level.get(name, ())) == 1:
@@ -246,7 +255,7 @@ def test_the_edge_list_only_shrinks():
     impure = _scan()
     stale = sorted(name for name in EDGE if name not in impure)
     assert not stale, f"listed in EDGE but no longer does I/O; remove: {stale}"
-    assert len(EDGE) <= 42
+    assert len(EDGE) <= 45
 
 
 def test_imports_are_stdlib_and_the_library_itself():

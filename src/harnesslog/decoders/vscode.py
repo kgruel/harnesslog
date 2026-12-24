@@ -108,11 +108,8 @@ def discover(locations=None) -> Iterator[Path]:
 
 
 def can_handle(path: Path) -> bool:
-    """Return True if this harness can decode the file at ``path``."""
-    if path.suffix not in (".json", ".jsonl"):
-        return False
-    parts = path.parts
-    return "chatSessions" in parts or "emptyWindowChatSessions" in parts
+    """A ``.json`` or ``.jsonl`` file in a ``chatSessions`` or ``emptyWindowChatSessions`` folder, wherever that is."""
+    return path.suffix in (".json", ".jsonl") and path.parent.name in ("chatSessions", "emptyWindowChatSessions")
 
 
 @dataclass(frozen=True)

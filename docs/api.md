@@ -40,7 +40,7 @@ One log format as a value. Built-in ones are `harnesslog.decoders.<format>.HARNE
 | `decoder(bundle)` | One stateful `Decoder` per bundle |
 | `key(path)` | `SessionKey` from the path alone, or `None` |
 | `discover(roots or None)` | Candidate paths. Touches the filesystem |
-| `claims(path)` | Whether the harness would read `path`, by its layout wherever the root is. OpenCode's opens the file (SQLite). The others read only the path |
+| `claims(path)` | Whether the harness would read `path`, by its layout wherever the root is. OpenCode's opens the file (SQLite). Pi's reads the first line of a file named `<time>_<id>.jsonl` outside `.pi/agent/sessions`, and Claude Code's asks Pi's. The others read only the path |
 | `default_session(bundle)` | The `Session` used when the stream states none |
 | `side_inputs(path)` | Role to file or directory, from the path alone |
 | `facts(path, cache)` / `fact_sources(path)` | Values extracted from shared stores, and the files they come from |
@@ -463,7 +463,7 @@ entries below. Everything else in them is internal.
 
 ### `harnesslog.decoders.HARNESSES`
 
-Tuple in this order: `claude_code`, `codex_cli`, `pi_agent`, `antigravity_cli`, `aider`, `opencode`, `vscode`, `copilot_cli`, `pi_roam`. Not a registry, and not a classifier order, because claims overlap ([Local invariants](../DESIGN.md#local-invariants)).
+Tuple in this order: `claude_code`, `codex_cli`, `pi_agent`, `antigravity_cli`, `aider`, `opencode`, `vscode`, `copilot_cli`, `pi_roam`. Not a registry, and not a classifier order, because a file in another harness's folder can have two claimants ([Local invariants](../DESIGN.md#local-invariants)).
 
 ### `harnesslog.decoders.claude_code.HARNESS`
 
@@ -545,8 +545,8 @@ The kinds of document a journal does not have, because they change with every st
 | Harness | Default roots (environment) | Unit | Session key from the path |
 |---|---|---|---|
 | `claude_code` | `~/.config/claude/projects`, `~/.claude/projects` | JSON line | `<session>`, or `<session>.<agent>` with parent `<session>` for `<session>/subagents/**/agent-<id>.jsonl` |
-| `codex_cli` | `~/.codex/sessions`. Reads `rollout-*.jsonl` | JSON line | UUID ending `rollout-<time>-<uuid>.jsonl` |
-| `pi_agent` | `~/.pi/agent/sessions` | JSON line | UUID after `<time>_` |
+| `codex_cli` | `~/.codex/sessions`. Reads `rollout-*.jsonl`, and in a root that is not under a `sessions` folder `rollout-<time>-<uuid>.jsonl` | JSON line | UUID ending `rollout-<time>-<uuid>.jsonl` |
+| `pi_agent` | `~/.pi/agent/sessions`. In a root not under `.pi/agent/sessions`, reads `<time>_<id>.jsonl` that begins with a `session` header | JSON line | UUID after `<time>_` |
 | `antigravity_cli` | `~/.gemini/antigravity-cli`. Reads `brain/<id>/.system_generated/logs/transcript_full.jsonl` or `transcript.jsonl` | step line, in step order | `<id>` |
 | `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read per call. Reads `session-state/<id>/events.jsonl` in any root | JSON line | `<id>` |
 | `aider` | `~/.aider`. Reads `.aider.chat.history.md` | markdown construct, spans lines | none |

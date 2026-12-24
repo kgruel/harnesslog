@@ -5,6 +5,7 @@ line into canonical records, and the shared assembler
 (:mod:`harnesslog.assembly`) decides where they attach.
 """
 
+import json
 import re
 from collections.abc import Iterator
 from pathlib import Path, PurePath
@@ -83,9 +84,25 @@ def native(unit: dict) -> str | None:
 
 
 def can_handle(path: Path) -> bool:
-    """A ``.jsonl`` file under ``.pi/agent/sessions``, wherever that folder is."""
+    """Any ``.jsonl`` file under ``.pi/agent/sessions``, wherever that folder is. In any other folder, a file that is
+    named as pi names them and begins with a session's header: only one with such a name is opened, for its first line.
+    """
     parts = path.parent.parts
-    return path.suffix == ".jsonl" and any(parts[i:i + 3] == (".pi", "agent", "sessions") for i in range(len(parts)))
+    if path.suffix == ".jsonl" and any(parts[i:i + 3] == (".pi", "agent", "sessions") for i in range(len(parts))):
+        return True
+    return _NAMED_SESSION.fullmatch(path.name) is not None and _begins_with_header(path)
+
+
+_HEADER_BYTES = 1 << 16  # A header is an id, a time and at most two paths.
+
+
+def _begins_with_header(path: Path) -> bool:
+    try:
+        with path.open("rb") as log:
+            header = json.loads(log.readline(_HEADER_BYTES))
+    except (OSError, ValueError, RecursionError):
+        return False
+    return isinstance(header, dict) and header.get("type") == "session" and isinstance(header.get("id"), str)
 
 
 class PiDecoder:

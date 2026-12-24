@@ -151,8 +151,10 @@ def key(path: PurePath) -> SessionKey:
 
 
 def can_handle(path: Path) -> bool:
-    """A ``rollout-*.jsonl`` file in a ``sessions`` folder, wherever that folder is."""
-    return path.suffix == ".jsonl" and path.name.startswith("rollout-") and "sessions" in path.parent.parts
+    """A ``rollout-<time>-<uuid>.jsonl`` file anywhere, and any ``rollout-*.jsonl`` in a ``sessions`` folder."""
+    if path.suffix != ".jsonl" or not path.name.startswith("rollout-"):
+        return False
+    return "sessions" in path.parent.parts or _ROLLOUT.fullmatch(path.stem) is not None
 
 
 class CodexDecoder:

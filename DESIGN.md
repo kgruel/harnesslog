@@ -76,12 +76,15 @@
   workspace is `None` or comes from the lines that still parse. Check for a
   missing workspace yourself if it matters.
 - **`claims` is not a classifier.** A harness claims a path by its layout,
-  wherever the root is. Each harness's own layout has one claimant, pinned by
-  `tests/test_claims.py`. Outside those layouts, Claude Code claims every
-  `.jsonl` not in another harness's folder, and Codex CLI claims every
-  `rollout-*.jsonl` under a folder named `sessions`. So
-  `export/sessions/rollout-x.jsonl` has both as claimants. Route by the root
-  you discovered from, not by the first match in `HARNESSES`.
+  wherever the root is, and Pi, whose layout says little outside its own folder,
+  by the name of the file and the header in its first line. A source of each
+  harness has one claimant in any folder, pinned by `tests/test_claims.py`.
+  Claude Code claims every other `.jsonl`: its files have no name in common, and
+  to know one by its content would take opening them all on each scan. So a claim
+  of its own may be of a file that is no log. And a file that lies in the folder
+  of another harness (a Codex rollout under `.pi/agent/sessions`) can have two
+  claimants. Route by the root you discovered from, not by the first match in
+  `HARNESSES`.
 - **A live stream never names its conversation.** Claude Code, Codex CLI, Pi, and
   Copilot CLI state their `Session` in `finish()`, and a `Follower` never runs
   `finish()`. Copilot's usage receipts, Pi's lineage, and Claude's sub-agent
@@ -113,8 +116,10 @@
   when it is read. OpenCode's reader takes rows of stored tables only, and ends
   when it has taken more steps or bytes than the size of the files accounts for.
 - Discovery (`discover`) and fact extraction (`facts`) also live at the edge.
-  So does OpenCode's `claims`, which opens a file not named `opencode.db`.
-  Every other `claims` reads only the path.
+  So do two `claims`: OpenCode's opens a file not named `opencode.db`, and Pi's
+  reads the first line, 64 KiB of it at most, of a file that is named
+  `<time>_<id>.jsonl` and is not under `.pi/agent/sessions`. Claude Code's asks
+  Pi's. Every other `claims` reads only the path.
 - `discover(h)` with no roots reads each decoder module's own
   `DEFAULT_LOCATIONS`. Nothing in `src/` reads `Harness.roots` (NOW-6). Copilot
   CLI's `discover` reads `$COPILOT_HOME`, OpenCode's reads `$XDG_DATA_HOME`
