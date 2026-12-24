@@ -67,7 +67,9 @@
   `<harness>::<session>`, or `<harness>::<session>::agent::<agent>` for a
   sub-agent. `Assembly.key_disagreements` lists conversations whose stated id
   differs from the path's key, such as a forked sub-agent whose opening records
-  name another session, and every conversation of a Pi Roam session but its first. The path's key stays `Assembly.key`.
+  name another session. An agent of the key's own session agrees with it: a Pi
+  Roam session holds its agents' conversations too. The path's key stays
+  `Assembly.key`.
 - **A malformed side store names no workspace.** VS Code's `workspace.json`, and
   Antigravity's `history.jsonl` and `conversation_summaries.db`, can hold invalid
   bytes or another JSON shape. The bad line or row costs itself, and the

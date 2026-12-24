@@ -236,7 +236,7 @@ def test_conversations_link_to_ones_of_the_session_and_share_no_event(case):
         events += own
     assert ids[0] == f"pi_roam::{case}"
     assert assembly.key == hl.SessionKey("pi_roam", case)
-    assert assembly.key_disagreements == ids[1:]
+    assert assembly.key_disagreements == []
     assert len(set(events)) == len(events)
 
 

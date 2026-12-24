@@ -59,6 +59,8 @@
 
 ### Changed
 
+- `Assembly.key_disagreements` leaves out an agent of the key's own session, when
+  the session's file holds the agent's conversation too.
 - A conversation is never its own parent: the assembler counts a lineage link
   that names the conversation itself as `Ignored`, for every format.
 

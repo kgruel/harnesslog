@@ -196,7 +196,7 @@ Raises `ValueError` for a missing zone. `AssemblyError` for a decoder that retur
 
 #### `Assembly.key_disagreements`
 
-`key_disagreements -> list[str]`. Ids of conversations whose stated key differs from `key`.
+`key_disagreements -> list[str]`. Ids of conversations that name a session other than `key`, and not an agent of that session.
 
 ### `Ledger`
 
