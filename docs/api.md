@@ -26,7 +26,7 @@ raises `ValueError`. Reading a primary file raises `OSError`.
 
 ### `Harness`
 
-`@dataclass(frozen=True) Harness(name, info, version, roots, read, decoder, key, discover, claims, default_session=None, side_inputs=<none>, facts=None, fact_sources=<none>, native=None, tool_aliases={}, lines=True, unit_per_line=True, local_time=False, container=False)`.
+`@dataclass(frozen=True) Harness(name, info, version, roots, read, decoder, key, discover, claims, default_session=None, side_inputs=<none>, facts=None, fact_sources=<none>, native=None, tool_aliases={}, lines=True, unit_per_line=True, local_time=False, container=False, journal=None)`.
 
 One log format as a value. Built-in ones are `harnesslog.decoders.<format>.HARNESS`.
 
@@ -46,10 +46,11 @@ One log format as a value. Built-in ones are `harnesslog.decoders.<format>.HARNE
 | `facts(path, cache)` / `fact_sources(path)` | Values extracted from shared stores, and the files they come from |
 | `native(unit)` | The source's own id for a unit, put on `At.native` |
 | `tool_aliases` | Tool name to canonical name, for consumers. The library does not apply it |
-| `lines` | False: the reader opens its own source (OpenCode, VS Code, Pi Roam). No `Follower`, no cache key |
-| `unit_per_line` | False: a unit spans lines (Aider). No `Follower` |
+| `lines` | False: the reader opens its own source (OpenCode, VS Code). No `Follower`, no cache key |
+| `unit_per_line` | False: a unit spans lines (Aider), or a later line can replace one (Pi Roam). No `Follower` |
 | `local_time` | True: a bundle must carry `tz` (Aider) |
 | `container` | The session-dedup strategy of the caller's store. The library does not read it |
+| `journal(path, so_far)` | For a harness whose source is a database (Pi Roam), else `None`: the lines to add to the `Line`s `so_far` made of it before, all of them for none. `open_file` reads the source through it ([Journals](../DESIGN.md#journals)) |
 
 Compares by field. Not hashable. Construction validates nothing.
 
@@ -169,6 +170,14 @@ Raises `ValueError` in the constructor when the harness is not `lines and unit_p
 
 Raises `ValueError` for a missing zone. `AssemblyError` for a decoder that returns a non-record, events without any `Session` or default, a conversation with no timestamp, a duplicate model in a session-usage snapshot, or an unbalanced ledger. `AdapterParseError` from the OpenCode and VS Code readers, including any `sqlite3.Error` OpenCode's reader meets.
 
+### `conversation_lines`
+
+`conversation_lines(bundle) -> dict[str, list[int]]`. Which lines of a journal hold each conversation, by its external id. A store erases these to erase the conversation. The line that names it is left out: it has ids and no text. For a harness with a `journal` ([Journals](../DESIGN.md#journals)).
+
+### `said_again`
+
+`said_again(journal, copy) -> list[int]`. Takes the `Line`s of two journals of one session. The numbers of the lines of `copy` that say of a row what an erased line of `journal` said of it, so that a store can erase them too.
+
 ### `Assembler`
 
 `Assembler(harness: HarnessInfo, *, default_session: Session | None = None)`, with attributes `ledger` and `conversations`. One per source, for records you filtered or produced.
@@ -187,7 +196,7 @@ Raises `ValueError` for a missing zone. `AssemblyError` for a decoder that retur
 
 #### `Assembly.key_disagreements`
 
-`key_disagreements -> list[str]`. Ids of conversations whose stated key differs from `key`.
+`key_disagreements -> list[str]`. Ids of conversations that name a session other than `key`, and not an agent of that session.
 
 ### `Ledger`
 
@@ -241,7 +250,7 @@ Raises `NotCacheable` for a `lines=False` harness, and `ValueError` for a local-
 
 ### `AdapterParseError`
 
-`class AdapterParseError(DecodeError)`. A source matches a harness but cannot be parsed. Raised by the OpenCode, VS Code, and Pi Roam readers. The six line formats never raise it, because a bad line is `Malformed`.
+`class AdapterParseError(DecodeError)`. A source matches a harness but cannot be parsed. Raised by the OpenCode and VS Code readers, and by `open_file` for Pi Roam. The six line formats never raise it, because a bad line is `Malformed`.
 
 ### `AssemblyError`
 
@@ -249,7 +258,7 @@ Raises `NotCacheable` for a `lines=False` harness, and `ValueError` for a local-
 
 ### `NotCacheable`
 
-`class NotCacheable(DecodeError)`. Raised by `cache_key` for OpenCode, VS Code, and Pi Roam.
+`class NotCacheable(DecodeError)`. Raised by `cache_key` for OpenCode and VS Code.
 
 ### `CREDENTIAL`
 
@@ -492,7 +501,7 @@ Side input `tasks` (a directory). Facts `model` and `workspace`, from the root's
 
 ### `harnesslog.decoders.pi_roam.HARNESS`
 
-`lines=False`: the reader reads the session's database and its `-wal`, as bytes. It takes no lock, creates no file, and sees committed state only. It raises `AdapterParseError` for a file that is not a session's store, for a layout later than the ones it knows (store versions 1 to 4), and for a store written faster than it can be read. A database with nothing committed yet has no conversations.
+The source is a database, and is read as a journal of it: its rows as lines ([Journals](../DESIGN.md#journals)). `open_file(HARNESS, path)` makes the journal of the session at `path` as it stands. `Bundle.of(HARNESS, path, data)` reads one you kept, where `path` is the session's (its folder names the session). Both decode alike, and both have a cache key. `unit_per_line` is False, because a later line can replace an earlier one, so there is no `Follower`.
 
 One file is one session. Its first conversation is `pi_roam::<session>`. Every subagent and every fork in it is a conversation `pi_roam::<session>::agent::<id>`, linked by lineage records. A fork holds only what was said in it, and its lineage names the last entry it shares with its parent (`anchor`).
 
@@ -501,11 +510,15 @@ What to know when you read the tree:
 - A person's words are `text` blocks. All other text is a `meta_text` block. Whatever a person did not put there, an image too, has a `meta_source` that says who or what did: `agent` (another session's agent), `conversation` (an agent of this session), `subagent` (a subagent's report), `plugin`, `chat`, `mention`, or the kind of the entry, such as `pi.compaction` (a summary), `pi.reset` (a handoff's note), or `pi.canvas.send`. A block said by someone has `sender`, the harness's own record of who.
 - `workspace_path` is the folder the agent's tools ran in, on the machine they ran on, as the conversation's first request said it. That machine may not be the one the file is on. The conversation attribute `machine` is the name people gave it.
 - The conversation attribute `agent_name` is a subagent's name. The names of the session, its project, and its provider are not in the file. A response's `provider` is the provider's id. The system prompt (a `pi.system` entry, `IGNORED`) names the session's and the project's ids, in its section `where`.
-- Not shown, and counted as `IGNORED` in the ledger: people's chat with each other (an agent gets it with the next prompt, and it is shown there), inputs still in the queue, and an answer still being written.
+- Not shown, and counted as `IGNORED` in the ledger: people's chat with each other (an agent gets it with the next prompt, and it is shown there). Not in the journal at all: inputs still in the queue, and an answer still being written.
 
-### `harnesslog.decoders.pi_roam.snapshot`
+### `harnesslog.decoders.pi_roam.journal`
 
-`snapshot(path) -> bytes`. The session's committed state as one database file that needs no `-wal`. For a store that keeps copies: copying the two files one after the other can catch them on either side of a checkpoint. Write the bytes to `<session>/store.sqlite` to read them again. Raises `AdapterParseError` as the reader does when the files cannot be read.
+`journal(path, so_far=()) -> bytes`. The lines to add to the journal `so_far`, an iterable of `Line`, so that it says what the session's database says now. All of them without `so_far`, and none when there is nothing new. A row whose line was erased from `so_far` is not written again until it changes. It reads the database and its `-wal` as bytes: it takes no lock, creates no file, and sees committed state only. Raises `AdapterParseError` for a file that is not a session's store, for a layout later than the ones it knows (store versions 1 to 4), and for a store that changes faster than it can be read.
+
+### `harnesslog.decoders.pi_roam.LEFT_OUT`
+
+The kinds of document a journal does not have, because they change with every step and say nothing the entries and tasks do not: what is under way, what waits in the queue, and marks of how far something got. The last line of each capture counts them (`left_out`), and the rows of the store's own tables.
 
 ### Formats and default roots
 
@@ -520,5 +533,5 @@ What to know when you read the tree:
 | `copilot_cli` | `~/.copilot/session-state` and `~/.local/state/.copilot/session-state` (`~/AppData/Local/.copilot/session-state` on Windows). `$COPILOT_HOME/session-state` replaces both, read per call. Reads `session-state/<id>/events.jsonl` in any root | JSON line | `<id>` |
 | `aider` | `~/.aider`. Reads `.aider.chat.history.md` | markdown construct, spans lines | none |
 | `opencode` | `~/.local/share/opencode` (`$XDG_DATA_HOME/opencode` prepended, `$OPENCODE_DB` overrides, read per call). Reads `opencode.db` | row | none |
-| `pi_roam` | `~/.local/share/pi/pis`, `~/Library/Application Support/Pi/pis`, `~/AppData/Local/Pi/pis` (`$XDG_DATA_HOME/pi/pis` prepended when absolute, read per call). Reads `<pi>/workers/<id>/store.sqlite`. A root may also be one Pi's own folder | row | `<id>` |
+| `pi_roam` | `~/.local/share/pi/pis`, `~/Library/Application Support/Pi/pis`, `~/AppData/Local/Pi/pis` (`$XDG_DATA_HOME/pi/pis` prepended when absolute, read per call). Reads `<pi>/workers/<id>/store.sqlite`. A root may also be one Pi's own folder | journal line | `<id>` |
 | `vscode` | `workspaceStorage` and `globalStorage` of Code, Code - Insiders, Cursor, and Windsurf on macOS, Linux, and Windows. Reads `chatSessions/*.json` and `*.jsonl` | session header, then one request | file stem |

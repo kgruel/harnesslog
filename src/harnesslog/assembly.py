@@ -198,7 +198,7 @@ class Assembly:
 
     @property
     def key_disagreements(self) -> list[str]:
-        """The ids of conversations that name a session other than :attr:`key`.
+        """The ids of conversations that name a session other than :attr:`key`, and not an agent of that session.
 
         The path's key stays the source's identity; what the content states is
         each conversation's ``external_id``, kept as the log spells it. A Claude
@@ -207,7 +207,12 @@ class Assembly:
         """
         if self.key is None:
             return []
-        return [c.external_id for c in self.conversations if stated_key(c.external_id) != self.key]
+        own = (self.key.harness, self.key.sid)
+        return [
+            c.external_id
+            for c in self.conversations
+            if (stated := stated_key(c.external_id)) != self.key and (stated.harness, stated.parent) != own
+        ]
 
 
 def stated_key(external_id: str) -> SessionKey:
@@ -906,6 +911,26 @@ def decode_units(
 def records(bundle: Bundle) -> Iterator[tuple[At, Record, Line | None]]:
     """Every record ``bundle`` decodes to, with its address and raw line, in decode order."""
     return _decode(bundle, bundle.harness.read(bundle))
+
+
+def conversation_lines(bundle: Bundle) -> dict[str, list[int]]:
+    """Which lines of a journal (:attr:`Harness.journal`) hold each conversation, by its external id and in order.
+
+    To erase the conversation is to erase these, all of them. The line that
+    names it is not among them: it holds ids and no text, and with it what the
+    conversation says later still has its place.
+    """
+    found: dict[str, list[int]] = {}
+    lines: list[int] = []
+    names: int | None = None
+    for _, rec, line in records(bundle):
+        if line is None:
+            continue
+        if isinstance(rec, Session):
+            lines, names = found.setdefault(rec.external_id, []), line.n
+        elif line.n != names and lines[-1:] != [line.n]:
+            lines.append(line.n)
+    return {of: sorted(held) for of, held in found.items()}
 
 
 def _decode(bundle: Bundle, units: Iterable[tuple[Line | None, Any]]) -> Iterator[tuple[At, Record, Line | None]]:

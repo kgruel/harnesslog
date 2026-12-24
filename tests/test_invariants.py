@@ -80,7 +80,7 @@ def test_the_out_of_step_order_allowlist_is_still_needed(golden_bundle):
         assert _chunked(full, list(range(1, len(full.lines)))) != list(records(full))
 
 
-NOT_APPEND_STABLE = {"aider", "antigravity_cli"}
+NOT_APPEND_STABLE = {"aider", "antigravity_cli", "pi_roam"}
 
 
 @pytest.mark.parametrize("name,case", LINE_CASES)

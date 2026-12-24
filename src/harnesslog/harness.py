@@ -9,8 +9,9 @@ no plugin discovery.
 A :class:`Bundle` is everything one decode may read: the source's lines, the
 side inputs the harness declared (raw bytes) and the facts it extracts, and a
 timezone for a format that writes local time. The decoders read nothing else,
-with one stated exception: the readers of OpenCode, VS Code and Pi Roam open
-their own source (``Harness.lines`` is False for them).
+with one stated exception: the readers of OpenCode and VS Code open their own
+source (``Harness.lines`` is False for them). Pi Roam's source is a database
+too, but is read as lines, which :attr:`Harness.journal` makes of it.
 """
 
 from __future__ import annotations
@@ -101,9 +102,10 @@ class Harness:
     fact_sources: Callable[[PurePath], tuple[PurePath, ...]] = _no_sources
     native: Callable[[Any], str | None] | None = None
     tool_aliases: Mapping[str, str] = field(default_factory=dict)
-    #: False for a harness whose reader opens its own source (OpenCode, VS Code, Pi Roam).
+    #: False for a harness whose reader opens its own source (OpenCode, VS Code).
     lines: bool = True
-    #: False when a unit can span lines (Aider's markdown), so new lines cannot be decoded on their own.
+    #: False when a unit can span lines (Aider's markdown) or a later line can replace one (a journal), so new lines
+    #: cannot be decoded on their own.
     unit_per_line: bool = True
     #: True for a format that writes local wall time (Aider): a bundle must name its timezone.
     local_time: bool = False
@@ -111,6 +113,10 @@ class Harness:
     #: True where one file holds many sessions (Aider, OpenCode) or many conversations of one (Pi Roam), and for
     #: Antigravity, whose path still names its one conversation. ``key`` gives one for the last two.
     container: bool = False
+    #: For a harness whose source is a database: ``journal(path, so_far)`` gives the lines to add to the lines ``so_far``
+    #: made of it before, so that together they say what it says now; without any, all of them. ``open_file`` reads
+    #: such a source through it, and a store that keeps the lines has a log that grows at its end.
+    journal: Callable[[Path, Iterable[Line]], bytes] | None = None
 
 
 @dataclass(frozen=True)

@@ -7,13 +7,17 @@
 
 ### Added
 
+- `Harness.journal`: for a harness whose source is a database, the function that
+  makes the lines a store keeps of it. `None` for the others.
 - `pi_roam`, a decoder for the sessions of Pi Roam (Earendil's server for
   people and agents, not the Pi CLI that `pi_agent` reads). It gives the main
   agent, each subagent and each fork as a conversation of its own, linked by
   lineage. A person's words are told apart from what another agent, a subagent, a
   plugin or the harness wrote, by the harness's own record of the sender. A
   running session is read without a lock and without creating a file.
-  `decoders.pi_roam.snapshot` gives a session's committed state as one file.
+  `decoders.pi_roam.journal` gives the lines to add to a journal of a session, so
+  a store can keep the database as a log that grows by what changed. A journal
+  decodes as the database does, and has a cache key.
   What a session's file does not hold (its name, its project's name) is in
   `docs/api.md`.
 - Claude Code:
@@ -55,6 +59,8 @@
 
 ### Changed
 
+- `Assembly.key_disagreements` leaves out an agent of the key's own session, when
+  the session's file holds the agent's conversation too.
 - A conversation is never its own parent: the assembler counts a lineage link
   that names the conversation itself as `Ignored`, for every format.
 

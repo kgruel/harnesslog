@@ -78,8 +78,7 @@ EDGE: dict[str, str] = {
         "_wal.committed_image",
         "_wal._read",
         "_wal.open_image",
-        "decoders.pi_roam.read",
-        "decoders.pi_roam.snapshot",
+        "decoders.pi_roam.journal",
         "decoders.opencode.read",
         "decoders.opencode.read_rows",
         "decoders.vscode.read",
@@ -247,7 +246,7 @@ def test_the_edge_list_only_shrinks():
     impure = _scan()
     stale = sorted(name for name in EDGE if name not in impure)
     assert not stale, f"listed in EDGE but no longer does I/O; remove: {stale}"
-    assert len(EDGE) <= 43
+    assert len(EDGE) <= 42
 
 
 def test_imports_are_stdlib_and_the_library_itself():

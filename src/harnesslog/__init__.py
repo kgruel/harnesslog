@@ -5,6 +5,7 @@ and a ledger that accounts for every line (:func:`assemble`). The edge
 (:mod:`harnesslog.edge`) is the only code that reads files.
 """
 
+from harnesslog._journal import said_again
 from harnesslog._lift import AdapterParseError, DecodeError
 from harnesslog.assembly import (
     Assembler,
@@ -12,6 +13,7 @@ from harnesslog.assembly import (
     AssemblyError,
     Ledger,
     assemble,
+    conversation_lines,
     decode,
     decode_units,
     records,
@@ -46,6 +48,7 @@ __all__ = [
     "SideCache",
     "assemble",
     "cache_key",
+    "conversation_lines",
     "decode",
     "decode_units",
     "discover",
@@ -55,6 +58,7 @@ __all__ = [
     "read_facts",
     "read_side",
     "records",
+    "said_again",
     "split_lines",
     "zone",
 ]

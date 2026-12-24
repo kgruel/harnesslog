@@ -57,7 +57,7 @@ class At:
     across erasure of earlier lines, so durable keys should use ``(At.line, At.i)``
     or ``(At.offset, At.i)`` instead. ``line`` and ``offset`` are the unit's
     first line and its byte offset; both are None for a source not read as lines
-    (OpenCode and Pi Roam rows, a VS Code session) and for ``"end"`` records. ``i`` is the
+    (OpenCode rows, a VS Code session) and for ``"end"`` records. ``i`` is the
     record's index among its unit's records (or among ``finish()``'s).
     ``native`` is the source's own id for the unit, when its format states one.
     """
