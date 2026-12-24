@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-23
+## [0.3.0] - 2026-12-24
 
 - `Harness.version` is 3 for Claude Code, Codex CLI and Pi, whose decoded
   output changes (below). Caches keyed on `cache_key` re-decode those logs once.
