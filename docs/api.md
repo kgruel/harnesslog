@@ -20,7 +20,7 @@ raises `ValueError`. Reading a primary file raises `OSError`.
 | Errors | `DecodeError`, `AdapterParseError`, `AssemblyError`, `NotCacheable` |
 | Redaction | `CREDENTIAL`, `CREDENTIAL_BYTES` |
 
-`harnesslog.__version__` is `"0.2.0"`. It is not in `__all__`.
+`harnesslog.__version__` is `"0.3.0"`. It is not in `__all__`.
 
 ## Package `harnesslog`
 
