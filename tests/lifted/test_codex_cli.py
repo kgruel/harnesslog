@@ -136,7 +136,8 @@ class TestCodexCliAdapter:
         assert list(adapt(codex_cli).parse(Source(kind="file", location=d / "empty.jsonl"))) == []
 
     def test_tool_aliases_cover_exec_and_wait(self):
-        assert codex_cli.TOOL_ALIASES["exec"] == "shell.execute"
+        for name in ("shell", "container.exec", "exec"):  # the first two are what Codex called it at first
+            assert codex_cli.TOOL_ALIASES[name] == "shell.execute"
         assert codex_cli.TOOL_ALIASES["wait"] == "shell.wait"
 
     def test_custom_and_function_tools_keep_their_raw_names(self, tmp_path):

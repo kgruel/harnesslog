@@ -39,6 +39,8 @@ HARNESS_LOG_FORMAT = "jsonl"
 HARNESS_DISPLAY_NAME = "Codex CLI"
 
 TOOL_ALIASES: dict[str, str] = {
+    "shell": "shell.execute",
+    "container.exec": "shell.execute",
     "shell_command": "shell.execute",
     "exec_command": "shell.execute",
     "exec": "shell.execute",

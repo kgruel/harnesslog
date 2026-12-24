@@ -12,6 +12,8 @@
   `AdapterParseError`, and `claims` says no to it. Such a database beside an
   Antigravity transcript costs the workspace or the model, and not the transcript.
   Both raised a `UnicodeDecodeError`.
+- Codex CLI: `shell` and `container.exec`, the names of the shell tool in early
+  logs, are `shell.execute` in `tool_aliases`.
 
 ## [0.3.0] - 2026-12-24
 
