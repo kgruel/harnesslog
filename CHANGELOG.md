@@ -36,6 +36,11 @@
   - A `function_call_output` that has a name and no `call_id` is a prompt with
     `meta_text` blocks. Codex gives the model text from outside the thread in
     that shape, and it answers no call. With no name it stays `Unknown`.
+    The new prompt takes its place in the log's order and its own record's time.
+    The responses that follow it, up to the next prompt, are now its own, and
+    every later prompt, response and call has a `sequence` one higher. Nothing
+    else about them changes. Codex prompts have no `external_id`, so for a caller
+    that names a prompt by its position, each later prompt `n` is now `n + 1`.
   - `event_msg/thread_goal_updated` is the conversation attribute `goal`.
   - A user message is marked as injected when Codex states a kind for its
     content and none is `user.*`. Where the log states no kind, the text
