@@ -116,7 +116,7 @@ PINS = {
     "aider": Pin(version=2, goldens_sha256="1a469af1354230c881822011f4f2b14974c7aa61422dff5efb3211c79c1e0789"),
     "antigravity_cli": Pin(version=2, goldens_sha256="374ebdccbd1d269f4f9361e4e5dce92779804c941da37aa726233feed4afb026"),
     "claude_code": Pin(version=3, goldens_sha256="7bfec14fc31b191ec12a4f48d64ebac339e7af0c185e42c5c82878dd67e571c3"),
-    "codex_cli": Pin(version=3, goldens_sha256="f50721a441569c78693415ebd055b266796ded93c7138b2a2960a94eff42518c"),
+    "codex_cli": Pin(version=3, goldens_sha256="a0dd11bbc843f73fd5358edd9c7edea7a8b2242a3d71195616d1ce4526726d67"),
     "copilot_cli": Pin(version=2, goldens_sha256="ff6271745b05ae823d0bb426e8d09d7c2ab6fb6d9e72c44dd81fb444d5116b29"),
     "opencode": Pin(version=2, goldens_sha256="7b5b2a598bb3d1b2171df90f1e363b5debc4ba2a5d0fb1cd69dbb6b44f09ec4d"),
     "pi_agent": Pin(version=3, goldens_sha256="d97f5482122c8a55ed54c2d98d0a9a7bee20d26f8793ebdaa808cb84817a1a8a"),

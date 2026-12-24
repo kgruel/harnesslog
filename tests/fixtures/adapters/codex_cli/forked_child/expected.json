@@ -1,5 +1,9 @@
 [
   {
+    "attributes": {
+      "git_remote": "https://github.com/kgruel/subtask.git"
+    },
+    "branch": "main",
     "ended_at": "2026-07-15T17:57:11.245Z",
     "external_id": "codex_cli::019f66ea-bd42-7ea3-acbc-13a34a3aa4d0",
     "harness": {

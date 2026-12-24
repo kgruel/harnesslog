@@ -1,5 +1,6 @@
 [
   {
+    "branch": "main",
     "ended_at": "2026-08-27T18:52:51.339Z",
     "external_id": "codex_cli::01a04491-4a41-7c90-a1ef-446dedada163",
     "harness": {

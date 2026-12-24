@@ -1,8 +1,10 @@
 """siftd's 48 non-web adapter goldens and Pi Roam's own four, decoded by the library.
 
-siftd's fixtures and expected.json files are copied unchanged from siftd
-``tests/fixtures/adapters`` (siftd commit 692be278). Each must decode to
-exactly its expected conversations, compared as siftd compares them. siftd has
+siftd's fixtures and expected.json files are copied from siftd
+``tests/fixtures/adapters`` (siftd commit 692be278), unchanged but for the
+branch and the git remote in Codex CLI's expected.json files, which siftd's
+adapter does not read. Each must decode to exactly its expected conversations,
+compared as siftd compares them. siftd has
 no adapter for Pi Roam: ``tests/fixtures/pi_roam/make.sh`` records its inputs.
 """
 

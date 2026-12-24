@@ -64,6 +64,11 @@ MERGED_EXTERNAL_IDS_ATTRIBUTE = "merged_external_ids"
 #: bare id, so a tag on it follows only an exact match.
 CALL_OCCURRENCE_ATTRIBUTE = "call_occurrence"
 
+#: Conversation attribute naming the address of the git remote the session's
+#: folder was cloned from, as the harness wrote it down. Names, passwords and
+#: tokens in it are taken out, so it may not be enough to fetch with.
+GIT_REMOTE_ATTRIBUTE = "git_remote"
+
 #: Tool-call attribute naming the background task a call starts or reads. Every
 #: call of one backgrounded operation carries the same value.
 BACKGROUND_TASK_ID_ATTRIBUTE = "background_task_id"

@@ -420,6 +420,12 @@ Property: `len(prompts)`, plus 1 when there is a preamble.
 
 `"call_occurrence"`: rank of a call that reuses an earlier `call_id`. Its `external_id` is `<id>:<rank>`.
 
+### `harnesslog.tree.GIT_REMOTE_ATTRIBUTE`
+
+`"git_remote"`: a conversation attribute, the address of the repository the session ran in, from the harness's own record. Codex CLI sets it.
+
+It is given without credentials. Everything before the host is left out, except the user `git` of ssh, and so are the query and fragment of an `http` address. An address that cannot be cleared for certain is not given, and is counted as `Ignored` (`session_meta/git:unsafe-address`). So it names the repository and may not be enough to fetch it. A secret in the path that looks like a folder's name is not seen, and the raw line keeps what the log says.
+
 ### `harnesslog.tree.BACKGROUND_TASK_ID_ATTRIBUTE`
 
 `"background_task_id"`: the task a tool call starts or reads, the same value on every call of one backgrounded operation. Claude Code sets it on a backgrounded Bash call and its output reads, Antigravity on a backgrounded command.
@@ -462,6 +468,8 @@ Response attribute `away_summary` is a recap written for a person who had been a
 ### `harnesslog.decoders.codex_cli.HARNESS`
 
 A user message Codex wrote itself, such as a skill's text, is a prompt with `meta_text` blocks. `meta_source` names the marker it opens with, or the kind Codex states for it.
+
+`branch` and conversation attribute [`git_remote`](#harnesslogtreegit_remote_attribute) are those of the log's own `session_meta`. One it restates from the session it was forked from does not count.
 
 Conversation attribute `goal` is the last objective the thread was set to work toward.
 

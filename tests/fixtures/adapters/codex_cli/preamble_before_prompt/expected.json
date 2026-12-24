@@ -1,5 +1,9 @@
 [
   {
+    "attributes": {
+      "git_remote": "https://github.com/kgruel/gruel-design-system.git"
+    },
+    "branch": "main",
     "ended_at": "2026-08-29T00:03:11.496Z",
     "external_id": "codex_cli::01a04ad3-d3f0-77a0-ba4d-74f4716ae08f",
     "harness": {

@@ -232,12 +232,14 @@ PARTS = ("records", "conversations", "ledger")
 
 
 def test_the_copied_goldens_are_siftds(scratch):
-    """The goldens of siftd's formats under tests/fixtures/adapters are byte-identical to siftd's (so test_golden judges siftd's)."""
+    """The goldens of siftd's formats under tests/fixtures/adapters are byte-identical to siftd's (so test_golden judges
+    siftd's), but for what Codex CLI's are expected to give: they have a branch and a git remote that siftd's lack."""
     mine = ROOT / "tests" / "fixtures" / "adapters"
     theirs = Path(SIFTD_SRC) / "tests" / "fixtures" / "adapters"
     files = sorted(p.relative_to(mine) for name in BY_NAME for p in (mine / name).rglob("*") if p.is_file())
     assert len(files) == 96
-    assert all((mine / f).read_bytes() == (theirs / f).read_bytes() for f in files)
+    changed = {f for f in files if (mine / f).read_bytes() != (theirs / f).read_bytes()}
+    assert all(f.parts[0] == "codex_cli" and f.name == "expected.json" for f in changed)
 
 
 def test_discovery_finds_what_siftd_finds(scratch):

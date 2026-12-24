@@ -41,6 +41,12 @@
     every later prompt, response and call has a `sequence` one higher. Nothing
     else about them changes. Codex prompts have no `external_id`, so for a caller
     that names a prompt by its position, each later prompt `n` is now `n + 1`.
+  - `session_meta` gives the conversation's `branch`, and the address of its
+    repository as the conversation attribute `git_remote`. Both are the log's
+    own, never those of a session it was forked from. The address is given
+    without a name, password or token before the host and without a query. One
+    that cannot be cleared for certain is not given, and is counted as
+    `session_meta/git:unsafe-address`.
   - `event_msg/thread_goal_updated` is the conversation attribute `goal`.
   - A user message is marked as injected when Codex states a kind for its
     content and none is `user.*`. Where the log states no kind, the text
@@ -63,6 +69,8 @@
   `system/scheduled_task_fire`. Codex CLI: `response_item/additional_tools` and
   `response_item/configuration_update`. A started call whose `tool_use` block
   the log never got is counted as `call-started:no-tool_use` (ROADMAP LATER-8).
+- `harnesslog.tree.GIT_REMOTE_ATTRIBUTE`, the `"git_remote"` conversation
+  attribute Codex CLI sets.
 
 ### Changed
 

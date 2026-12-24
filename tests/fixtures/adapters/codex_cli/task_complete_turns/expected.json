@@ -1,5 +1,9 @@
 [
   {
+    "attributes": {
+      "git_remote": "git@git.gruel.network:gruel/gruel.network.git"
+    },
+    "branch": "feat/jellyseerr-forward-auth",
     "ended_at": "2026-05-06T01:59:50.954Z",
     "external_id": "codex_cli::019dfafa-db84-7040-b866-89d734b8bfe8",
     "harness": {

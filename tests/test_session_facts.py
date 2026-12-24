@@ -14,10 +14,10 @@ from conftest import BY_NAME
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from harnesslog import Bundle, assemble
+from harnesslog import Bundle, _git, assemble
 from harnesslog.assembly import Assembly
 from harnesslog.records import Disposition
-from harnesslog.tree import Conversation
+from harnesslog.tree import GIT_REMOTE_ATTRIBUTE, Conversation
 
 CLAUDE, CODEX, PI = BY_NAME["claude_code"], BY_NAME["codex_cli"], BY_NAME["pi_agent"]
 TS = "2026-12-07T10:00:00.000Z"
@@ -295,6 +295,90 @@ def test_the_stated_kind_says_who_wrote_a_message_and_the_text_only_where_it_doe
     else:
         assert block.block_type == "meta_text"
         assert block.content == {"meta_text": text, "meta_source": marker or stated[0]}
+
+
+# --- Codex: the repository a session ran in
+
+
+_CLEAN_ADDRESSES = [
+    "https://git.example/team/repo.git",
+    "https://git.example:8443/team/repo",
+    "ssh://git@git.example:2222/team/repo.git",
+    "git@git.example:team/repo.git",
+    "git@[2001:db8::1]:team/repo.git",
+    "git.example:team/repo.git",
+    "git://git.example/repo",
+    "file:///srv/git/repo.git",
+    "/srv/git/a repo@home",
+    "../repo",
+    "C:\\git\\repo",
+]
+
+
+@pytest.mark.parametrize("address", _CLEAN_ADDRESSES)
+def test_an_address_without_credentials_is_kept_as_it_is(address):
+    assert _git.address(address) == address
+
+
+@pytest.mark.parametrize(("address", "shown"), [
+    ("https://user:token@git.example/team/repo.git", "https://git.example/team/repo.git"),
+    ("https://token@git.example/team/repo.git", "https://git.example/team/repo.git"),
+    ("https://git.example/repo?access_token=token#token", "https://git.example/repo"),
+    ("ssh://git:token@git.example/repo", "ssh://git@git.example/repo"),
+    ("HTTPS://git.example/repo?access_token=token", "HTTPS://git.example/repo"),
+    ("https://user:token/repo", None),
+    ("https://git.example/" + "a" * 3000, None),
+    ("somebody@git.example:repo", "git.example:repo"),
+    ("https://user:to/ken@git.example/repo", None),
+    ("https://token/@git.example/repo", None),
+    ("//user:token@git.example/repo", None),
+    ("https://git.example/ghp_abcdefghijklmnop/repo", None),
+    ("ext::ssh -i key git.example", None),
+    ("not an address", None),
+    ("a@" * 5000, None),
+])
+def test_an_address_loses_its_credentials_or_is_not_given(address, shown):
+    assert _git.address(address) == shown
+
+
+@settings(max_examples=600, deadline=None)
+@given(
+    st.sampled_from(["https://", "http://", "ssh://", "HTTPS://", "git+ssh://", "file://", "ext::https://", "//", ""]),
+    st.sampled_from(["", "u", "git", "USER"]),
+    st.lists(st.sampled_from([*"/@:?#%[]\\ ~.\n", "LEFT", "RIGHT", "7"]), max_size=6).map("".join),
+    st.sampled_from(["/team/repo.git", ":team/repo.git", ":22/repo", "/repo?x=1", ""]),
+)
+def test_no_part_of_a_password_is_left(scheme, user, middle, rest):
+    shown = _git.address(f"{scheme}{user}:LEFT{middle}RIGHT@git.example{rest}")
+    assert shown is None or not any(part in shown for part in ("LEFT", "RIGHT", "USER"))
+    assert shown is None or _git.address(shown) == shown
+
+
+_GIT = st.sampled_from([
+    None, "text", {}, {"commit_hash": "c"}, {"branch": "topic"}, {"branch": ""}, {"branch": 1, "repository_url": 1},
+    {"branch": "main", "repository_url": "https://user:token@git.example/repo.git"},
+    {"repository_url": "git@git.example:other.git"}, {"repository_url": "https://user:to/ken@git.example/repo"},
+])
+
+
+@_SETTINGS
+@given(_codex_talk, _GIT, st.lists(_GIT, max_size=2))
+def test_a_codex_session_has_its_own_branch_and_remote_and_not_its_parents(talk, own, restated):
+    meta, *rest = talk
+    parents = [{**meta, "payload": {**meta["payload"], "id": f"parent{i}", "git": git}} for i, git in enumerate(restated)]
+    assembly = _codex([{**meta, "payload": {**meta["payload"], "git": own}}, *parents, *rest])
+    conversation = _only(assembly)
+    stated = own if isinstance(own, dict) else {}
+    branch, remote = stated.get("branch"), stated.get("repository_url")
+    assert conversation.branch == (branch if branch in ("topic", "main") else None)
+    shown = {"https://user:token@git.example/repo.git": "https://git.example/repo.git",
+             "git@git.example:other.git": "git@git.example:other.git"}.get(remote)
+    assert conversation.attributes == ({GIT_REMOTE_ATTRIBUTE: shown} if shown else {})
+    unsafe = _reasons(assembly, Disposition.IGNORED).get("session_meta/git:unsafe-address", 0)
+    assert unsafe == (1 if remote and not shown else 0)
+    without = _only(_codex([meta, *({**p, "payload": {**p["payload"], "git": None}} for p in parents), *rest]))
+    conversation.branch = None
+    assert _without(conversation, attributes=(GIT_REMOTE_ATTRIBUTE,)) == without
 
 
 # --- Codex: input shaped as a tool result, and the thread's goal

@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path, PurePath
 
+from harnesslog import _git
 from harnesslog._lift import discover_files, hide_from_text_search, json_integer, parse_block, parse_json_args
 from harnesslog.assembly import read_jsonl
 from harnesslog.harness import Bundle, Harness, SessionKey
@@ -26,7 +27,7 @@ from harnesslog.records import (
     Unknown,
     UsageRec,
 )
-from harnesslog.tree import ContentBlock, HarnessInfo, Usage
+from harnesslog.tree import GIT_REMOTE_ATTRIBUTE, ContentBlock, HarnessInfo, Usage
 
 __all__ = ["HARNESS"]
 
@@ -163,7 +164,7 @@ class CodexDecoder:
 
     | Record | Becomes | Why |
     |---|---|---|
-    | `session_meta` | Meta (workspace), and LineageRec for a subagent and/or a fork | The file's own session: the first one names it. A later one is Ignored (`session_meta/restated`), because a forked file restates its parent's meta. |
+    | `session_meta` | Meta (workspace, branch, `git_remote`), Ignored (`session_meta/git:unsafe-address`) for a repository's address that cannot be cleared of credentials, and LineageRec for a subagent and/or a fork | The file's own session: the first one names it. A later one is Ignored (`session_meta/restated`), because a forked file restates its parent's meta. |
     | `turn_context` | Meta (model), or Ignored (`turn_context/no-model`) | The model in effect for a turn. A later Meta replaces it, so each response carries the model of its own turn. |
     | `token_usage_record` | Ignored | A per-file usage summary; the per-call `token_count` events are the usage. |
     | `inter_agent_communication_metadata` | Ignored | Routing metadata for messages between agents; the messages are `response_item/agent_message`. |
@@ -317,7 +318,20 @@ class CodexDecoder:
         self._saw_session_meta = True
         self._session_id = session_id
         self._cwd = payload.get("cwd") or None
-        out: list[Record] = [Meta(at=at, workspace_path=self._cwd)]
+        git = payload.get("git")
+        git = git if isinstance(git, dict) else {}
+        branch, remote = git.get("branch"), git.get("repository_url")
+        address = _git.address(remote) if isinstance(remote, str) else None
+        out: list[Record] = [
+            Meta(
+                at=at,
+                workspace_path=self._cwd,
+                branch=branch if isinstance(branch, str) and branch else None,
+                attributes={GIT_REMOTE_ATTRIBUTE: address} if address else {},
+            )
+        ]
+        if remote and address is None:
+            out.append(Ignored(reason="session_meta/git:unsafe-address"))
         source = payload.get("source")
         subagent = source.get("subagent") if isinstance(source, dict) else None
         if subagent is not None:

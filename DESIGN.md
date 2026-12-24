@@ -383,7 +383,10 @@ Out of scope: on-disk storage, OTel and OTLP export, web and HTML exports,
 display projections (summaries, titles, meters), cost tables, PID-to-log
 discovery, and async I/O.
 
-The library never decides when to redact. It exports `CREDENTIAL` and
+The library never decides when to redact, with one exception. The `git_remote`
+attribute is an address made to be shown, so a name, password or query in it is
+left out, and an address that cannot be cleared that way is not given. The raw
+line still holds what the log says. The library exports `CREDENTIAL` and
 `CREDENTIAL_BYTES`, compiled patterns for eight token prefixes. Redacting before
 capture changes byte offsets, so addresses name the redacted bytes. A wider
 policy belongs to the application (NON-5).
@@ -401,7 +404,8 @@ policy belongs to the application (NON-5).
 
 `./dev parity` needs two environment variables, which `scripts/parity.sh`
 names. Neither CI nor `./dev check` runs it: its tests skip unless those
-variables are set. 48 of the golden cases under `tests/fixtures/adapters/` are copied unchanged from
-the adapters the decoders were lifted from. Pi Roam's four are recorded by
+variables are set. 48 of the golden cases under `tests/fixtures/adapters/` are copied from
+the adapters the decoders were lifted from, unchanged but for the branch and the git remote that
+Codex CLI's cases are now expected to give. Pi Roam's four are recorded by
 `tests/fixtures/pi_roam/make.sh`, with an installed Pi Roam's own code. They are in the repository, not in
 the wheel, which builds `src/harnesslog` only.

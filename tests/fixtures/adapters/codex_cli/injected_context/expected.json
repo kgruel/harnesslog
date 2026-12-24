@@ -1,5 +1,9 @@
 [
   {
+    "attributes": {
+      "git_remote": "https://git.gruel.network/user/gruel.network.git"
+    },
+    "branch": "main",
     "ended_at": "2026-02-10T20:26:40.621Z",
     "external_id": "codex_cli::019c493b-c7b5-71c0-99a5-110d6fc4fb70",
     "harness": {
