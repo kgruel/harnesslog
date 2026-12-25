@@ -25,7 +25,7 @@ from harnesslog.edge import Cursor, Follower, SideCache, discover, open_file, re
 from harnesslog.harness import Bundle, Decoder, Harness, SessionKey
 from harnesslog.lines import At, Line, split_lines
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "CREDENTIAL",

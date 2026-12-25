@@ -2,29 +2,38 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+No decoded output changes, so every `Harness.version` stays.
+
+### Changed
+
+- A source of each harness has one claimant, whatever folder it lies in. `claims`,
+  and `discover` with a folder of your own, answer otherwise than before for these:
+  - Pi's logs are claimed in any folder, and not only under `.pi/agent/sessions`: a
+    file that is named as Pi names them and begins with a session's header. For
+    this, `claims` reads the first line of a file with such a name. `discover` with
+    the folder a person keeps them in found none before.
+  - Codex CLI claims a `rollout-<time>-<uuid>.jsonl` in any folder, so also in
+    `archived_sessions`, and not only under `sessions`.
+  - Claude Code leaves to Codex CLI and to Pi what they claim. It claimed a rollout
+    too, unless it was under `.codex/sessions`, and stands first in `HARNESSES`, so
+    whoever asked in that order read it as Claude Code's.
+  - VS Code claims the files that are in a `chatSessions` folder, as `discover`
+    does, and not those of any folder further down.
+
 ### Fixed
 
 - A log that repeats one call id, or gives one message in very many chunks, is
   decoded in a time that grows with its length and not with its square: 100,000
   repeats take seconds, where they took many minutes. What comes out is the same,
-  the ids of repeated calls included, so `Harness.version` stays.
+  the ids of repeated calls included.
 - A damaged OpenCode database whose tables have a name that is no UTF-8 is an
   `AdapterParseError`, and `claims` says no to it. Such a database beside an
   Antigravity transcript costs the workspace or the model, and not the transcript.
   Both raised a `UnicodeDecodeError`.
 - Codex CLI: `shell` and `container.exec`, the names of the shell tool in early
   logs, are `shell.execute` in `tool_aliases`.
-- Pi's logs are claimed in any folder, and not only under `.pi/agent/sessions`: a
-  file that is named as Pi names them and begins with a session's header. For
-  this, `claims` reads the first line of a file with such a name. `discover` with
-  the folder a person keeps them in found none before.
-- Codex CLI claims a `rollout-<time>-<uuid>.jsonl` in any folder, so also in
-  `archived_sessions`, and not only under `sessions`.
-- Claude Code leaves to Codex CLI and to Pi what they claim. It claimed a rollout
-  too, unless it was under `.codex/sessions`, and stands first in `HARNESSES`, so
-  whoever asked in that order read it as Claude Code's.
-- VS Code claims the files that are in a `chatSessions` folder, as `discover`
-  does, and not those of any folder further down.
 
 ## [0.3.0] - 2026-12-24
 
